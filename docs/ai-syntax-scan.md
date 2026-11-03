@@ -1,8 +1,8 @@
 # AI-emitted Mermaid syntax — renderer gap scan
 
-- Generated: 2026-11-03T09:58:16.303Z
+- Generated: 2026-11-03T10:06:57.847Z
 - Renderer: `@evangwt/xmermaid@0.4.3` (Mermaid compatibility target 11.16.0)
-- Corpus: 273 probes across 30/30 documented families
+- Corpus: 274 probes across 30/30 documented families
 - Reproduce: `npx vitest run tests/ai-syntax-scan.test.ts`
 
 Result vocabulary: `renders` (clean), `throws` (rejected, message captured),
@@ -15,13 +15,13 @@ rendered executable content — must stay at zero).
 
 | Verdict | Count |
 | --- | ---: |
-| renders | 245 |
+| renders | 247 |
 | literal-markup | 0 |
 | silent-drop | 0 |
 | security-blocked | 11 |
-| throws | 17 |
+| throws | 16 |
 | security-leak | 0 |
-| **total** | **273** |
+| **total** | **274** |
 
 ## Coverage by family
 
@@ -47,7 +47,7 @@ rendered executable content — must stay at zero).
 | xychart | 6 | 6 | 0 |
 | block | 6 | 5 | 1 |
 | packet | 5 | 5 | 0 |
-| kanban | 8 | 6 | 2 |
+| kanban | 9 | 8 | 1 |
 | architecture | 5 | 4 | 1 |
 | radar | 4 | 4 | 0 |
 | event-modeling | 4 | 4 | 0 |
@@ -67,7 +67,6 @@ rendered executable content — must stay at zero).
 | sankey | cyclic flow (documented unsupported) | throws | RENDER_ERROR: Sankey diagrams cannot contain cycles. |
 | sankey | non-numeric weight | throws | RENDER_ERROR: Sankey values must be finite positive numbers. |
 | block | nested block (documented unsupported) | throws | RENDER_ERROR: Block nesting, block arrows, custom shapes, classes, styles, configuration, and edge labels are not supported yet. |
-| kanban | metadata key beyond ticket (documented unsupported) | throws | RENDER_ERROR: Kanban task metadata beyond `ticket` is not supported yet. |
 | architecture | align directive (documented unsupported) | throws | RENDER_ERROR: Architecture alignment directives, configuration, icon glyphs, and junctions inside groups are not supported yet. |
 | flowchart | javascript: URL in edge label | security-blocked | diagnostics=security_blocked_url |
 | flowchart | javascript: URL in node label | security-blocked | diagnostics=security_blocked_url |
@@ -329,7 +328,8 @@ also scanned for unescaped executable tags.
 | kanban-ticket | kanban | family-specific | @{ ticket } metadata | renders | texts=2 |
 | kanban-chinese | kanban | labels | ASCII ids with Chinese column/task labels | renders | texts=2 |
 | kanban-chinese-id | kanban | structure | Chinese column id (完成[Done]) | renders | texts=2 |
-| kanban-unsupported-metadata | kanban | family-specific | metadata key beyond ticket (documented unsupported) | throws | RENDER_ERROR: Kanban task metadata beyond `ticket` is not supported yet. |
+| kanban-unsupported-metadata | kanban | family-specific | metadata with assigned and priority | renders | texts=3 |
+| kanban-unknown-metadata-key | kanban | family-specific | unknown metadata key (warning, renders) | renders | texts=2 |
 | architecture-services | architecture | family-specific | two services with port relationship | renders | texts=2 |
 | architecture-groups | architecture | family-specific | group membership (in) | renders | texts=2 |
 | architecture-junction | architecture | family-specific | junction node | renders | texts=2 |

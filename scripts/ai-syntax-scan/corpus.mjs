@@ -1452,9 +1452,20 @@ export const CORPUS = [
     id: 'kanban-unsupported-metadata',
     family: 'kanban',
     category: 'family-specific',
-    variant: 'metadata key beyond ticket (documented unsupported)',
+    // assigned/priority render as a card subtitle since 2026-10-26
+    // (previously the analyzer threw on any key beyond ticket).
+    variant: 'metadata with assigned and priority',
     source: lines('kanban', '  todo[T]', '    task[X]@{ assigned: bob }'),
-    expect: 'throws',
+    expect: 'renders',
+  },
+  {
+    id: 'kanban-unknown-metadata-key',
+    family: 'kanban',
+    category: 'family-specific',
+    variant: 'unknown metadata key (warning, renders)',
+    source: lines('kanban', '  todo[T]', '    task[X]@{ due: 2026-01-01 }'),
+    expect: 'renders',
+    note: 'unknown keys are ignored with a non-blocking warning',
   },
 
   // =========================================================================

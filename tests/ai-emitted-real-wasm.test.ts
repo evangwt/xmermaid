@@ -301,4 +301,20 @@ it('computes wardley evolution arrow geometry', () => {
   expect(evolution.to.y).toBe(component.center.y);
   expect(evolution.label).toBe('Evolved');
 });
+
+// Kanban `@{ assigned, priority }` becomes a card subtitle and grows the
+// card; cards advance by real height so they never overlap.
+it('renders kanban subtitles with taller cards and no overlap', () => {
+  const layout = layoutFor([
+    'kanban',
+    '  todo[T]',
+    '    t1[Plain]',
+    '    t2[With meta]@{ ticket: X-1, assigned: bob, priority: high }',
+  ].join('\n'));
+  const tasks = layout.kanban_board.columns[0].tasks;
+  expect(tasks[0].subtitle).toBeUndefined();
+  expect(tasks[1].subtitle).toBe('@bob · !high');
+  expect(tasks[1].bounds.height).toBeGreaterThan(tasks[0].bounds.height);
+  expect(tasks[1].bounds.y).toBeGreaterThanOrEqual(tasks[0].bounds.y + tasks[0].bounds.height);
+});
 });

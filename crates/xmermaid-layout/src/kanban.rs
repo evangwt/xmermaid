@@ -1,24 +1,42 @@
 use crate::types::{Bounds, Dimensions, KanbanBoardLayout, KanbanColumnLayout, KanbanTaskLayout, LayoutConfig, LayoutResult};
-use xmermaid_parser::ast::KanbanAst;
+use xmermaid_parser::ast::{KanbanAst, KanbanColumn, KanbanTask};
 
 const COLUMN_WIDTH: f64 = 220.0;
 const HEADER_HEIGHT: f64 = 46.0;
 const TASK_HEIGHT: f64 = 64.0;
+/// Extra band a subtitle line adds to a card.
+const SUBTITLE_HEIGHT: f64 = 16.0;
 const GAP: f64 = 18.0;
 
 pub fn layout(board: &KanbanAst, config: &LayoutConfig) -> LayoutResult {
-    let tallest_column = board.columns.iter().map(|column| column.tasks.len()).max().unwrap_or(0);
-    let content_height = HEADER_HEIGHT + if tallest_column == 0 { 0.0 } else { GAP + tallest_column as f64 * TASK_HEIGHT + tallest_column.saturating_sub(1) as f64 * GAP };
+    // Cards advance by their real height so a subtitle grows the pitch
+    // instead of overlapping the next card (same rule as cynefin items).
+    let task_height = |task: &KanbanTask| if task.subtitle.is_some() { TASK_HEIGHT + SUBTITLE_HEIGHT } else { TASK_HEIGHT };
+    let column_content_height = |column: &KanbanColumn| -> f64 {
+        if column.tasks.is_empty() { 0.0 } else {
+            let sum: f64 = column.tasks.iter().map(|task| task_height(task)).sum();
+            sum + (column.tasks.len() - 1) as f64 * GAP
+        }
+    };
+    let tallest = board.columns.iter().map(column_content_height).fold(0.0_f64, f64::max);
+    let content_height = HEADER_HEIGHT + if tallest == 0.0 { 0.0 } else { GAP + tallest };
     let columns = board.columns.iter().enumerate().map(|(index, column)| {
         let x = config.padding + index as f64 * (COLUMN_WIDTH + GAP);
         let header = Bounds { x, y: config.padding, width: COLUMN_WIDTH, height: HEADER_HEIGHT };
-        let tasks = column.tasks.iter().enumerate().map(|(task_index, task)| KanbanTaskLayout {
-            id: task.id.clone(),
-            label: match &task.ticket {
-                Some(ticket) => format!("{} (#{}", task.label.trim_end(), ticket),
-                None => task.label.clone(),
-            },
-            bounds: Bounds { x, y: header.bottom() + GAP + task_index as f64 * (TASK_HEIGHT + GAP), width: COLUMN_WIDTH, height: TASK_HEIGHT },
+        let mut cursor = header.bottom() + GAP;
+        let tasks = column.tasks.iter().map(|task| {
+            let height = task_height(task);
+            let layout_task = KanbanTaskLayout {
+                id: task.id.clone(),
+                label: match &task.ticket {
+                    Some(ticket) => format!("{} (#{}", task.label.trim_end(), ticket),
+                    None => task.label.clone(),
+                },
+                subtitle: task.subtitle.clone(),
+                bounds: Bounds { x, y: cursor, width: COLUMN_WIDTH, height },
+            };
+            cursor += height + GAP;
+            layout_task
         }).collect();
         KanbanColumnLayout { id: column.id.clone(), label: column.label.clone(), header, tasks }
     }).collect();

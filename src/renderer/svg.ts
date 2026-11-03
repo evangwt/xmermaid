@@ -616,6 +616,21 @@ export class SVGRenderer {
         card.appendChild(taskTitle);
         columnGroup.appendChild(card);
         this.appendKanbanText(columnGroup, task.label, task.bounds, this.theme.colors.nodeText, this.theme.fontSize - 1, 'kanban-task-label');
+        if (task.subtitle) {
+          // Subtitle sits in the lower half of the taller card.
+          const subtitleBounds = { ...task.bounds, y: task.bounds.y + task.bounds.height / 2 - 4, height: task.bounds.height / 2 };
+          const subtitleGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g'); subtitleGroup.classList.add('kanban-task-subtitle');
+          const subtitleText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+          subtitleText.classList.add('kanban-task-subtitle-label');
+          subtitleText.setAttribute('x', String(subtitleBounds.x + subtitleBounds.width / 2));
+          subtitleText.setAttribute('text-anchor', 'middle');
+          subtitleText.setAttribute('fill', this.theme.colors.edgeLabel);
+          subtitleText.setAttribute('font-family', this.theme.fontFamily);
+          subtitleText.setAttribute('font-size', String(Math.max(9, this.theme.fontSize - 3)));
+          this.appendLabelLines(subtitleText, task.subtitle);
+          subtitleGroup.appendChild(subtitleText);
+          columnGroup.appendChild(subtitleGroup);
+        }
       }
       group.appendChild(columnGroup);
     }

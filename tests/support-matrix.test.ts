@@ -546,14 +546,14 @@ describe('support matrix production contract', () => {
     });
   });
 
-  it('keeps Kanban task metadata and configuration outside the native subset', () => {
-    expect(analyzeSupport('kanban\n  todo[To do]\n    task[Write docs]@{ priority: \'High\' }')).toMatchObject({
-      diagramType: 'kanban',
-      status: 'partial',
-      unsupportedFeatures: expect.arrayContaining([
-        expect.objectContaining({ id: 'kanban.advanced', severity: 'error' }),
-      ]),
-    });
+  it('warns on unknown Kanban metadata keys without blocking the render', () => {
+    // priority/assigned render as a subtitle; unknown keys warn (severity
+    // warning) and the chart still renders.
+    const report = analyzeSupport("kanban\n  todo[To do]\n    task[Write docs]@{ priority: 'High', due: 2026-01-01 }");
+    expect(report).toMatchObject({ diagramType: 'kanban', status: 'partial' });
+    expect(report.unsupportedFeatures).toEqual([
+      expect.objectContaining({ id: 'kanban.metadata-ignored', severity: 'warning' }),
+    ]);
   });
 
   it('blocks Treemap styling and configuration that the native subset cannot render', () => {
@@ -1038,6 +1038,7 @@ const SUPPORT_RENDER_SAMPLES: Record<string, string> = {
   'xychart::labels.htmlSanitized': 'xychart-beta\n  title "one<br/>two"\n  x-axis [a, b]\n  y-axis 0 --> 10\n  bar [1, 2]',
   'block::labels.htmlSanitized': 'block-beta\n  columns 2\n  A["one<br/>two"] B',
   'packet::labels.htmlSanitized': 'packet\n  0-7: "one<br/>two"\n  +8: "B"',
+  'kanban::kanban.metadata': 'kanban\n  todo[A]\n    t1[Ship it]@{ ticket: X-1, assigned: bob, priority: high }',
   'kanban::labels.htmlSanitized': 'kanban\n  done[A]\n    t1[one<br/>two]',
   'architecture::labels.htmlSanitized': 'architecture-beta\n  service a(server)[one<br/>two]\n  service b(database)[B]\n  a:R --> L:b',
   'radar::labels.htmlSanitized': 'radar-beta\n  axis a["one<br/>two"], b["B"], c["C"]\n  curve x{1, 2, 3}\n  min 0\n  max 5',

@@ -144,6 +144,21 @@ describe('br line breaks render as tspans across every family', () => {
     }
   });
 
+  it('draws kanban subtitles and keeps cards in a column non-overlapping', async () => {
+    const renderer = new XMermaid({ container: document.createElement('div') });
+    const { svg } = await renderer.renderToSVGElement(
+      'kanban\n  todo[T]\n    t1[Plain]\n    t2[Meta]@{ assigned: bob, priority: high }',
+      { theme: LIGHT_THEME },
+    );
+    expect(svg.textContent).toContain('@bob · !high');
+    const cards = [...svg.querySelectorAll('.kanban-task')]
+      .map(rect => ({ y: Number(rect.getAttribute('y')), h: Number(rect.getAttribute('height')) }))
+      .sort((a, b) => a.y - b.y);
+    for (let i = 1; i < cards.length; i++) {
+      expect(cards[i]!.y, `kanban card ${i} overlaps card ${i - 1}`).toBeGreaterThanOrEqual(cards[i - 1]!.y + cards[i - 1]!.h - 0.01);
+    }
+  });
+
   it('draws wardley evolution arrows with labels and keeps them inside the plot', async () => {
     const renderer = new XMermaid({ container: document.createElement('div') });
     const { svg } = await renderer.renderToSVGElement(

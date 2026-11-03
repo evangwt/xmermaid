@@ -56,6 +56,7 @@ export type UnsupportedFeatureId =
   | 'architecture.advanced'
   | 'block.advanced'
   | 'kanban.advanced'
+  | 'kanban.metadata-ignored'
   | 'treemap.advanced'
   | 'radar.advanced'
   | 'packet.advanced'
@@ -940,16 +941,26 @@ function detectUnsupportedKanbanFeatures(source: string): UnsupportedFeature[] {
     }
     const metadata = /@\{([^}\r\n]*)\}/.exec(trimmed);
     if (metadata) {
-      // Only `@{ ticket: ... }` metadata is rendered on cards today.
+      // `ticket` renders in the card label, `assigned`/`priority` combine
+      // into a subtitle line; unknown keys are ignored with a non-blocking
+      // warning.
       const keys = metadata[1]!.split(',').map(pair => pair.split(':')[0]!.trim().toLowerCase()).filter(Boolean);
       const base = trimmed.replace(/@\{[^}\r\n]*\}/, '').trim();
       const item = /^(?:[\p{L}_][\p{L}\p{N}_-]*\[[^\]\r\n]+\]|\[[^\]\r\n]+\]|[^@\[\]\r\n]+)$/u.test(base);
-      if (!item || keys.some(key => key !== 'ticket')) {
+      if (!item) {
         features.push(unsupportedSyntax(
           'kanban.advanced',
           line,
-          'Kanban task metadata beyond `ticket` is not supported yet.',
+          'Kanban metadata lines must attach to a task or column item.',
           'error',
+        ));
+      }
+      for (const key of keys.filter(key => key !== 'ticket' && key !== 'assigned' && key !== 'priority')) {
+        features.push(unsupportedSyntax(
+          'kanban.metadata-ignored',
+          line,
+          `Kanban metadata key "${key}" has no effect and is ignored.`,
+          'warning',
         ));
       }
       continue;
@@ -1191,7 +1202,7 @@ function partialQuadrant(): DiagramSupportEntry { return { diagramType: 'quadran
 function partialXyChart(): DiagramSupportEntry { return { diagramType: 'xychart', status: 'partial', supportedSyntax: [{ id: 'xychart.categorical-axis', label: 'categorical x-axis labels (with optional titles) and numeric y-axis ranges', status: 'supported' }, { id: 'xychart.numeric-axis', label: 'numeric x-axis ranges and auto y-axis ranges from data', status: 'supported' }, { id: 'xychart.horizontal', label: 'horizontal XY chart orientation', status: 'supported' }, { id: 'xychart.axis-titles', label: 'quoted or unquoted x/y-axis titles', status: 'supported' }, { id: 'xychart.bar-line-series', label: 'ordered bar and line series', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'xychart.advanced', label: 'front-matter configuration, data labels, named series legends, and theme variables', status: 'unsupported' }] }; }
 function partialArchitecture(): DiagramSupportEntry { return { diagramType: 'architecture', status: 'partial', supportedSyntax: [{ id: 'architecture.service', label: 'labeled services with validated icon identifiers, including `in <group>` membership', status: 'supported' }, { id: 'architecture.relationship', label: 'direct port-to-port lines, target arrows, and bidirectional arrows', status: 'supported' }, { id: 'architecture.groups', label: 'group containers rendered as labeled boxes', status: 'supported' }, { id: 'architecture.junctions', label: 'junction nodes', status: 'supported' }], unsupportedSyntax: [{ id: 'architecture.advanced', label: 'align directives, configuration, icon glyphs, and junctions inside groups', status: 'unsupported' }] }; }
 function partialBlock(): DiagramSupportEntry { return { diagramType: 'block', status: 'partial', supportedSyntax: [{ id: 'block.grid', label: 'flat rows, columns, and span declarations', status: 'supported' }, { id: 'block.relationship', label: 'direct -- and --> relationships between declared blocks', status: 'supported' }], unsupportedSyntax: [{ id: 'block.advanced', label: 'nested blocks, block arrows, custom shapes, classes, styles, configuration, and edge labels', status: 'unsupported' }] }; }
-function partialKanban(): DiagramSupportEntry { return { diagramType: 'kanban', status: 'partial', supportedSyntax: [{ id: 'kanban.columns', label: 'ordered columns with bracketed or bare labels (ASCII or non-ASCII identifiers)', status: 'supported' }, { id: 'kanban.tasks', label: 'space-indented tasks within columns', status: 'supported' }, { id: 'kanban.tickets', label: 'task `@{ ticket }` metadata rendered on cards', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'kanban.advanced', label: 'YAML configuration, ticketBaseUrl, custom styles, and metadata keys beyond `ticket`', status: 'unsupported' }] }; }
+function partialKanban(): DiagramSupportEntry { return { diagramType: 'kanban', status: 'partial', supportedSyntax: [{ id: 'kanban.columns', label: 'ordered columns with bracketed or bare labels (ASCII or non-ASCII identifiers)', status: 'supported' }, { id: 'kanban.tasks', label: 'space-indented tasks within columns', status: 'supported' }, { id: 'kanban.metadata', label: 'task `@{ }` metadata: ticket on the card label, assigned/priority as a subtitle line (unknown keys ignored with a warning)', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'kanban.advanced', label: 'YAML configuration, ticketBaseUrl, custom styles, and metadata keys beyond `ticket`', status: 'unsupported' }] }; }
 function partialTreemap(): DiagramSupportEntry { return { diagramType: 'treemap', status: 'partial', supportedSyntax: [{ id: 'treemap.hierarchy', label: 'quoted category hierarchy indented by a consistent space step (depth is relative)', status: 'supported' }, { id: 'treemap.leaf-value', label: 'positive numeric leaf values', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'treemap.advanced', label: 'YAML configuration, classes, and styles', status: 'unsupported' }] }; }
 function partialRadar(): DiagramSupportEntry { return { diagramType: 'radar', status: 'partial', supportedSyntax: [{ id: 'radar.axes', label: 'three or more named axes', status: 'supported' }, { id: 'radar.curves', label: 'finite numeric curves with matching axis values', status: 'supported' }, { id: 'radar.range', label: 'title and min/max numeric range', status: 'supported' }, { id: 'radar.graticule', label: 'graticule circle or polygon ring shape with ticks count', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'radar.advanced', label: 'YAML configuration, classes, styles, and showLegend legends', status: 'unsupported' }] }; }
 function partialPacket(): DiagramSupportEntry { return { diagramType: 'packet', status: 'partial', supportedSyntax: [{ id: 'packet.bit-range', label: 'ordered absolute start-end bit ranges', status: 'supported' }, { id: 'packet.sequential-width', label: 'ordered +width bit fields', status: 'supported' }, { id: 'packet.title', label: 'optional packet title', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'packet.advanced', label: 'YAML configuration, classes, and styles', status: 'unsupported' }] }; }

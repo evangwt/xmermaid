@@ -169,10 +169,12 @@ describe('Expanded flowchart shapes are no longer blanket-flagged', () => {
 });
 
 describe('Kanban ticket metadata is no longer blanket-flagged', () => {
-  it('keeps ticket-only metadata free of support errors and flags other keys', () => {
+  it('keeps rendered metadata keys free of diagnostics and warns on unknown keys', () => {
+    // ticket/assigned/priority render; unknown keys warn without blocking.
     expect(detectUnsupportedFeatures('kanban\n  col[Col]\n    t1[Task]@{ ticket: ABC-1 }')).toEqual([]);
-    expect(detectUnsupportedFeatures('kanban\n  col[Col]\n    t1[Task]@{ ticket: ABC-1, priority: High }')).toEqual([
-      expect.objectContaining({ id: 'kanban.advanced', severity: 'error' }),
+    expect(detectUnsupportedFeatures('kanban\n  col[Col]\n    t1[Task]@{ ticket: ABC-1, priority: High, assigned: bob }')).toEqual([]);
+    expect(detectUnsupportedFeatures('kanban\n  col[Col]\n    t1[Task]@{ ticket: ABC-1, due: 2026-01-01 }')).toEqual([
+      expect.objectContaining({ id: 'kanban.metadata-ignored', severity: 'warning' }),
     ]);
   });
 });

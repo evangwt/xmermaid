@@ -852,6 +852,10 @@ pub struct KanbanTask {
     /// Ticket id from `@{ ticket: ... }` metadata, rendered on the card.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ticket: Option<String>,
+    /// `@{ assigned: bob }` and `@{ priority: high }` combine into one
+    /// subtitle line (`@bob · !high`) rendered under the label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

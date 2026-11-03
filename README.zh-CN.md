@@ -159,6 +159,7 @@ await renderer.renderToSVGElement(source, { theme });
 | --- | --- |
 | `flowchart` / `graph` | **核心。** 原生覆盖最深 —— 见下 |
 | `user-journey`、`gantt`、`pie` | 当前完全支持 |
+| Kanban `@{ }` 元数据 | `ticket` 上卡片，`assigned`/`priority` 作副文本，未知键警告后忽略 |
 | `sequenceDiagram`、`classDiagram`、`stateDiagram`、`erDiagram` | 部分支持 —— 各族核心语法深度覆盖 |
 | `mindmap`、`timeline`、`gitgraph`、`requirementDiagram`、`quadrantChart`、`zenuml`、`sankey`、`xychart-beta`、`block-beta`、`packet`、`venn-beta`、`kanban`、`architecture-beta`、`C4*`、`radar-beta`、`treemap`、`swimlane`、`ishikawa`、`event-modeling`、`wardley`、`cynefin`、`treeview` | 部分支持 —— 核心结构原生渲染；高级样式暂不支持 |
 

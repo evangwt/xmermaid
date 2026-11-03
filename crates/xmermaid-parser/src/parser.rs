@@ -2221,12 +2221,12 @@ impl<'a> Parser<'a> {
                     return Err(ParseError::UnexpectedToken(format!("Kanban tasks must share one indentation level: {}", statement)));
                 }
                 let column = columns.last_mut().ok_or_else(|| ParseError::UnexpectedToken(format!("Kanban tasks require a preceding column: {}", statement)))?;
-                let (base_statement, ticket) = split_kanban_metadata(statement)?;
+                let (base_statement, ticket, subtitle) = split_kanban_metadata(statement)?;
                 let (id, label) = parse_kanban_item(base_statement, "task", ids.len() + 1)?;
                 if !ids.insert(id.clone()) {
                     return Err(ParseError::UnexpectedToken(format!("Duplicate Kanban id: {}", id)));
                 }
-                column.tasks.push(KanbanTask { id, label, ticket });
+                column.tasks.push(KanbanTask { id, label, ticket, subtitle });
             }
         }
         if columns.is_empty() { return Err(ParseError::EmptyInput); }
@@ -5228,9 +5228,13 @@ fn kanban_identifier(value: &str) -> bool {
 
 /// Split a trailing `@{ key: value, ... }` metadata block, returning the
 /// ticket id when one is declared. Unknown keys are rejected.
-fn split_kanban_metadata(statement: &str) -> Result<(&str, Option<String>), ParseError> {
+/// Split a `task[X]@{ ... }` statement into the base statement, the ticket
+/// id, and a combined subtitle from the appearance keys (`assigned` /
+/// `priority`). Unknown keys are ignored here and warned about by the TS
+/// analyzer, keeping degradation over hard failure.
+fn split_kanban_metadata(statement: &str) -> Result<(&str, Option<String>, Option<String>), ParseError> {
     let Some(at) = statement.find("@{") else {
-        return Ok((statement, None));
+        return Ok((statement, None, None));
     };
     let base = statement[..at].trim_end();
     let body = &statement[at + 2..];
@@ -5238,6 +5242,7 @@ fn split_kanban_metadata(statement: &str) -> Result<(&str, Option<String>), Pars
         ParseError::UnexpectedToken(format!("Kanban metadata must close its braces: {}", statement))
     })?;
     let mut ticket = None;
+    let mut subtitle_parts: Vec<String> = Vec::new();
     for field in body.split(',') {
         let field = field.trim();
         if field.is_empty() {
@@ -5251,15 +5256,13 @@ fn split_kanban_metadata(statement: &str) -> Result<(&str, Option<String>), Pars
         let value = value.trim().trim_matches('"');
         match key.trim() {
             "ticket" => ticket = Some(value.to_string()),
-            "assigned" => {}
-            other => {
-                return Err(ParseError::UnexpectedToken(format!(
-                    "Unsupported Kanban metadata key: {}", other
-                )));
-            }
+            "assigned" => subtitle_parts.push(format!("@{}", value)),
+            "priority" => subtitle_parts.push(format!("!{}", value)),
+            _ => {}
         }
     }
-    Ok((base, ticket))
+    let subtitle = (!subtitle_parts.is_empty()).then(|| subtitle_parts.join(" \u{b7} "));
+    Ok((base, ticket, subtitle))
 }
 
 fn parse_kanban_item(statement: &str, prefix: &str, index: usize) -> Result<(String, String), ParseError> {

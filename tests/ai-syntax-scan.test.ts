@@ -92,8 +92,13 @@ const REPORT_PATH = resolve(process.cwd(), 'docs/ai-syntax-scan.md');
  * Wardley evolution round: `evolve Component target [Label]` draws a dashed
  * arrow along the evolution axis; the evolve probe flips throws -> renders
  * and a labeled variant joins: corpus 272 -> 273, RENDERS_FLOOR 242 -> 243.
+ *
+ * Kanban metadata round: assigned/priority render as a card subtitle,
+ * unknown keys warn without blocking; the metadata probe flips throws ->
+ * renders and an unknown-key probe joins: corpus 273 -> 275,
+ * RENDERS_FLOOR 243 -> 245.
  */
-const RENDERS_FLOOR = 243;
+const RENDERS_FLOOR = 245;
 const THROWS_CEILING = 19;
 const SILENT_DROP_CEILING = 0;
 const LITERAL_MARKUP_CEILING = 0;

@@ -307,6 +307,9 @@ pub struct BlockDiagramLayout {
 pub struct KanbanTaskLayout {
     pub id: String,
     pub label: String,
+    /// Combined `@assigned · !priority` line drawn under the label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
     pub bounds: Bounds,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]

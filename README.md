@@ -151,6 +151,7 @@ The Mermaid 11.16.0 catalog (30 documented families), as partial Mermaid support
 | --- | --- |
 | `flowchart` / `graph` | **The core.** Deep native coverage — below |
 | `user-journey`, `gantt`, `pie` | Fully supported today |
+| Kanban `@{ }` metadata | `ticket` on the card, `assigned`/`priority` as a subtitle, unknown keys ignored with a warning |
 | `sequenceDiagram`, `classDiagram`, `stateDiagram`, `erDiagram` | Partial — deep coverage of each core grammar |
 | `mindmap`, `timeline`, `gitgraph`, `requirementDiagram`, `quadrantChart`, `zenuml`, `sankey`, `xychart-beta`, `block-beta`, `packet`, `venn-beta`, `kanban`, `architecture-beta`, `C4*`, `radar-beta`, `treemap`, `swimlane`, `ishikawa`, `event-modeling`, `wardley`, `cynefin`, `treeview` | Partial — core structure renders; advanced styling does not |
 

@@ -175,6 +175,8 @@ export interface BlockDiagramLayout {
 export interface KanbanTaskLayout {
   id: string;
   label: string;
+  /** `@assigned · !priority` line drawn under the label. */
+  subtitle?: string;
   bounds: Bounds;
 }
 

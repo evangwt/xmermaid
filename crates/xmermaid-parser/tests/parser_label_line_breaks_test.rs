@@ -299,3 +299,27 @@ fn wardley_evolve_rejects_unknown_component_and_out_of_range_target() {
     let out_of_range = parse("wardley-beta\ncomponent A [0.3, 0.5]\nevolve A 1.4").unwrap_err();
     assert!(out_of_range.to_string().contains("between 0 and 1"), "{out_of_range}");
 }
+
+/// Kanban `@{ assigned: ... }` / `@{ priority: ... }` combine into a card
+/// subtitle; unknown keys are ignored here (the TS analyzer warns).
+#[test]
+fn kanban_metadata_combines_assigned_and_priority_into_subtitle() {
+    let DiagramAst::Kanban(ast) = parse_as("kanban\n  todo[T]\n    t1[Ship it]@{ ticket: X-1, assigned: bob, priority: high }") else {
+        panic!("expected kanban");
+    };
+    let task = &ast.columns[0].tasks[0];
+    assert_eq!(task.ticket.as_deref(), Some("X-1"));
+    assert_eq!(task.subtitle.as_deref(), Some("@bob \u{b7} !high"));
+    let DiagramAst::Kanban(no_meta) = parse_as("kanban\n  todo[T]\n    t1[Bare]") else {
+        panic!("expected kanban");
+    };
+    assert_eq!(no_meta.columns[0].tasks[0].subtitle, None);
+}
+
+#[test]
+fn kanban_unknown_metadata_keys_do_not_fail() {
+    let DiagramAst::Kanban(ast) = parse_as("kanban\n  todo[T]\n    t1[X]@{ due: 2026-01-01 }") else {
+        panic!("expected kanban");
+    };
+    assert_eq!(ast.columns[0].tasks[0].subtitle, None);
+}
