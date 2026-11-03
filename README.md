@@ -170,7 +170,7 @@ Every family accepts `accTitle` / `accDescr` accessibility directives and `---` 
 - `sequenceDiagram` — every Mermaid arrow (`->>` `-->>` `->` `-->` `-x` `--x` `-)` `--)` and bidirectional `<<->>` / `<->`), participants, create/destroy, boxes, autonumber, activation, notes (multi-line included), colored frames, nested control blocks
 - `classDiagram` — full relation grammar, member blocks, namespaces, `direction`, `classDef` / `cssClass` styles, notes rendered as dashed-linked boxes; `click` downgraded to a warning
 - `stateDiagram` — choice/fork/join pseudostates, notes, composite states (flattened, warned)
-- `zenuml` — calls, returns, participant/actor declarations, and `if` / `else` / `loop` / `for` / `while` control blocks rendered as sequence-style frames
+- `zenuml` — calls, returns, participant/actor declarations, `create`/`destroy` lifecycle, sequence-style `->>` / `-->>` arrows, and `if` / `else` / `loop` / `for` / `while` control blocks rendered as sequence-style frames
 - `erDiagram` — full crow's-foot cardinality grammar, attribute blocks with PK/FK/UK keys
 
 **Gantt · pie · journey:** fully supported — dates, durations, milestones, working-day `excludes`; slices, titles, `showData`; tasks, scores, sections.

@@ -263,4 +263,22 @@ it('lowers zenuml control blocks onto sequence frames', () => {
   expect(alt.label).toBe('ok');
   expect(alt.dividers.map((divider: any) => divider.label)).toEqual(['']);
 });
+
+// ZenUML `create` / `destroy` lower onto the sequence lifecycle events.
+it('lowers zenuml lifecycle onto sequence create/destroy events', () => {
+  const layout = layoutFor('zenuml\n  A->B: hi\n  destroy B\n  create C\n  A->C: again');
+  expect(layout.sequence.messages.map((message: any) => message.to)).toEqual(['B', 'C']);
+  // The destroyed lifeline terminates (sequence layout renders the stop
+  // marker); the created column exists.
+  expect(layout.sequence.lifelines.map((lifeline: any) => lifeline.participant)).toContain('C');
+});
+
+// Sequence-style `->>` / `-->>` arrows alias ZenUML call/return.
+it('accepts zenuml multi-arrow forms as call/return aliases', () => {
+  const layout = layoutFor('zenuml\n  A->>B: call\n  B-->>A: back');
+  expect(layout.sequence.messages).toMatchObject([
+    { from: 'A', to: 'B', label: 'call', dashed: false },
+    { from: 'B', to: 'A', label: 'back', dashed: true },
+  ]);
+});
 });

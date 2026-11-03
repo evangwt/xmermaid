@@ -144,6 +144,18 @@ describe('br line breaks render as tspans across every family', () => {
     }
   });
 
+  it('renders zenuml create/destroy with visible lifeline messages', async () => {
+    const renderer = new XMermaid({ container: document.createElement('div') });
+    const { svg, diagnostics } = await renderer.renderToSVGElement(
+      'zenuml\n  A->>B: hello\n  destroy B\n  create C\n  A->C: welcome',
+      { theme: LIGHT_THEME },
+    );
+    expect((diagnostics ?? []).filter(d => d.severity === 'error')).toEqual([]);
+    expect(svg.textContent).toContain('hello');
+    expect(svg.textContent).toContain('welcome');
+    expect(svg.textContent).not.toContain('<br');
+  });
+
   it('renders class notes as dashed-linked boxes with the note text visible', async () => {
     // Regression: `note for X "text"` used to be accepted and silently
     // skipped — the text never reached the SVG.

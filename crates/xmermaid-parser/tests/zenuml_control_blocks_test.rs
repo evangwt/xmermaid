@@ -114,3 +114,64 @@ fn unclosed_and_stray_braces_fail_closed() {
     let orphan_else = parse("zenuml\n  else {\n    A->B: y\n  }").unwrap_err();
     assert!(orphan_else.to_string().contains("if block"), "{orphan_else}");
 }
+
+#[test]
+fn create_and_destroy_emit_sequence_lifecycle_events() {
+    let ast = zenuml("zenuml\n  A->B: hi\n  destroy B\n  create C\n  A->C: again");
+    let lifecycles: Vec<&xmermaid_parser::SequenceEvent> = ast
+        .events
+        .iter()
+        .filter(|event| {
+            matches!(
+                event,
+                xmermaid_parser::SequenceEvent::Create { .. } | xmermaid_parser::SequenceEvent::Destroy { .. }
+            )
+        })
+        .collect();
+    assert!(matches!(
+        lifecycles[0],
+        xmermaid_parser::SequenceEvent::Destroy { participant }
+            if participant == "B"
+    ));
+    assert!(matches!(
+        lifecycles[1],
+        xmermaid_parser::SequenceEvent::Create { participant }
+            if participant == "C"
+    ));
+    assert!(ast.participants.contains(&"C".to_string()));
+}
+
+#[test]
+fn create_participant_form_registers_the_column() {
+    let ast = zenuml("zenuml\n  create participant B\n  A->B: hi");
+    assert!(ast.participants.contains(&"B".to_string()));
+    assert!(matches!(
+        ast.events.first(),
+        Some(xmermaid_parser::SequenceEvent::Create { participant })
+            if participant == "B"
+    ));
+}
+
+#[test]
+fn destroy_unknown_participant_fails_closed() {
+    let error = parse("zenuml\n  A->B: hi\n  destroy Missing").unwrap_err();
+    assert!(error.to_string().contains("declared participant"), "{error}");
+}
+
+#[test]
+fn create_requires_a_name() {
+    let error = parse("zenuml\n  create").unwrap_err();
+    assert!(error.to_string().contains("participant name"), "{error}");
+}
+
+#[test]
+fn sequence_style_multi_arrow_forms_alias_call_and_return() {
+    // `->>` / `-->>` (and longer head runs) are accepted aliases: calls stay
+    // solid, returns stay dashed.
+    let ast = zenuml("zenuml\n  A->>B: call\n  B-->>A: back");
+    assert_eq!(ast.messages[0].kind, "call");
+    assert_eq!(ast.messages[1].kind, "return");
+    let long = zenuml("zenuml\n  A->>>B: overdrawn");
+    assert_eq!(long.messages[0].kind, "call");
+    assert_eq!(long.messages[0].to, "B");
+}

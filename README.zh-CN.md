@@ -178,7 +178,7 @@ await renderer.renderToSVGElement(source, { theme });
 - `sequenceDiagram` —— 全部 Mermaid 箭头（`->>` `-->>` `->` `-->` `-x` `--x` `-)` `--)` 与双向 `<<->>` / `<->`）、参与者、create/destroy、box 分组、autonumber、激活、备注（含多行）、着色框、嵌套控制块
 - `classDiagram` —— 完整关系语法、成员块、namespace、`direction`、`classDef` / `cssClass` 样式、以虚线连接便签盒渲染的 note；`click` 降级为警告
 - `stateDiagram` —— choice/fork/join 伪状态、备注、复合状态（扁平化并警告）
-- `zenuml` —— 调用、返回、participant/actor 声明，以及以 sequence 风格帧渲染的 `if` / `else` / `loop` / `for` / `while` 控制块
+- `zenuml` —— 调用、返回、participant/actor 声明、`create`/`destroy` 生命周期、sequence 风格 `->>` / `-->>` 箭头，以及以 sequence 风格帧渲染的 `if` / `else` / `loop` / `for` / `while` 控制块
 - `erDiagram` —— 完整鸦脚基数语法，属性块带 PK/FK/UK 标记
 
 **甘特 · 饼图 · 旅程：** 完全支持 —— 日期、时长、里程碑、工作日 `excludes`；扇区、标题、`showData`；任务、评分、分区。

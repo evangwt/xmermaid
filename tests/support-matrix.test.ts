@@ -919,6 +919,7 @@ const SUPPORT_RENDER_SAMPLES: Record<string, string> = {
   'zenuml::zenuml.return': 'zenuml\n  A->B: x\n  B-->A: y',
   'zenuml::zenuml.declarations': 'zenuml\n  participant A\n  A->B: x',
   'zenuml::zenuml.blocks': 'zenuml\n  if (ok) {\n    A->B: yes\n  } else {\n    B-->A: no\n  }',
+  'zenuml::zenuml.lifecycle': 'zenuml\n  create B\n  A->>B: hi\n  destroy B',
 
   // sankey
   'sankey::sankey.csv': 'sankey\nA,B,10\nB,C,5',

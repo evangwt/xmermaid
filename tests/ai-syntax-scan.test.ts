@@ -78,8 +78,13 @@ const REPORT_PATH = resolve(process.cwd(), 'docs/ai-syntax-scan.md');
  * frames, so zenuml renders as the sequence dialect it is. The if-block probe
  * flipped throws -> renders and an if/else/loop probe joined: corpus 267 ->
  * 268, RENDERS_FLOOR 236 -> 238, THROWS_CEILING 20 -> 19.
+ *
+ * ZenUML lifecycle round: `create` / `destroy` (sequence events already
+ * exist) and sequence-style `->>` / `-->>` arrows (accepted call/return
+ * aliases) render; the TS gate narrows to sequence-style keywords and bare
+ * return statements. Corpus 268 -> 270, RENDERS_FLOOR 238 -> 240.
  */
-const RENDERS_FLOOR = 238;
+const RENDERS_FLOOR = 240;
 const THROWS_CEILING = 19;
 const SILENT_DROP_CEILING = 0;
 const LITERAL_MARKUP_CEILING = 0;

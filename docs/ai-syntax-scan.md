@@ -1,8 +1,8 @@
 # AI-emitted Mermaid syntax — renderer gap scan
 
-- Generated: 2026-10-26T17:00:13.702Z
+- Generated: 2026-11-03T09:43:36.696Z
 - Renderer: `@evangwt/xmermaid@0.4.3` (Mermaid compatibility target 11.16.0)
-- Corpus: 268 probes across 30/30 documented families
+- Corpus: 270 probes across 30/30 documented families
 - Reproduce: `npx vitest run tests/ai-syntax-scan.test.ts`
 
 Result vocabulary: `renders` (clean), `throws` (rejected, message captured),
@@ -15,13 +15,13 @@ rendered executable content — must stay at zero).
 
 | Verdict | Count |
 | --- | ---: |
-| renders | 238 |
+| renders | 240 |
 | literal-markup | 0 |
 | silent-drop | 0 |
 | security-blocked | 11 |
 | throws | 19 |
 | security-leak | 0 |
-| **total** | **268** |
+| **total** | **270** |
 
 ## Coverage by family
 
@@ -42,7 +42,7 @@ rendered executable content — must stay at zero).
 | c4 | 5 | 5 | 0 |
 | mindmap | 9 | 7 | 2 |
 | timeline | 5 | 5 | 0 |
-| zenuml | 7 | 7 | 0 |
+| zenuml | 9 | 9 | 0 |
 | sankey | 6 | 3 | 3 |
 | xychart | 6 | 6 | 0 |
 | block | 6 | 5 | 1 |
@@ -305,6 +305,8 @@ also scanned for unescaped executable tags.
 | zenuml-return | zenuml | family-specific | call and return | renders | texts=4 |
 | zenuml-participant | zenuml | family-specific | participant declaration | renders | texts=3 |
 | zenuml-if-block | zenuml | family-specific | if block | renders | texts=4 |
+| zenuml-lifecycle | zenuml | family-specific | create/destroy participant lifecycle | renders | texts=5 |
+| zenuml-multi-arrow | zenuml | family-specific | sequence-style ->> and -->> arrow forms | renders | texts=4 |
 | zenuml-if-else-loop | zenuml | family-specific | if/else with one-line closers and a labeled loop | renders | texts=9 |
 | sankey-basic | sankey | family-specific | three-column CSV records | renders | texts=3 |
 | sankey-quoted-fields | sankey | family-specific | quoted CSV fields with spaces | renders | texts=2 |

@@ -1262,6 +1262,45 @@ impl<'a> Parser<'a> {
                 }
                 continue;
             }
+            // Lifecycle: `create X` introduces a column, `destroy X`
+            // terminates its lifeline — same events the sequence parser
+            // emits, so the layout needs nothing new.
+            if statement == "create" || statement == "destroy" {
+                return Err(ParseError::UnexpectedToken(format!(
+                    "ZenUML {} requires a participant name: {}",
+                    statement, statement
+                )));
+            }
+            if let Some(rest) = statement.strip_prefix("create ").or_else(|| statement.strip_prefix("destroy ")) {
+                let destroying = statement.starts_with("destroy");
+                let declared = rest
+                    .strip_prefix("participant ")
+                    .or_else(|| rest.strip_prefix("actor "))
+                    .unwrap_or(rest)
+                    .trim();
+                if declared.is_empty() {
+                    return Err(ParseError::UnexpectedToken(format!(
+                        "ZenUML {} requires a participant name: {}",
+                        if destroying { "destroy" } else { "create" },
+                        statement
+                    )));
+                }
+                if destroying && !participants.iter().any(|known| known == declared) {
+                    return Err(ParseError::UnexpectedToken(format!(
+                        "ZenUML destroy must reference a declared participant: {}",
+                        statement
+                    )));
+                }
+                if !participants.iter().any(|known| known == declared) {
+                    participants.push(declared.to_string());
+                }
+                events.push(if destroying {
+                    SequenceEvent::Destroy { participant: declared.to_string() }
+                } else {
+                    SequenceEvent::Create { participant: declared.to_string() }
+                });
+                continue;
+            }
             // Participant and actor declarations pre-register columns.
             if let Some(rest) = statement.strip_prefix("participant ").or_else(|| statement.strip_prefix("actor ")) {
                 let id = rest.trim().split_whitespace().next().unwrap_or_default();
@@ -1276,9 +1315,12 @@ impl<'a> Parser<'a> {
                 continue;
             }
             let (from, rest, kind) = if let Some((from, rest)) = statement.split_once("-->") {
-                (from, rest, "return")
+                // `-->` splits before `-->>`, leaving the extra heads on the
+                // remainder; sequence-style `->>` / `-->>` are accepted as
+                // aliases of the ZenUML call/return arrows.
+                (from, rest.trim_start_matches('>'), "return")
             } else if let Some((from, rest)) = statement.split_once("->") {
-                (from, rest, "call")
+                (from, rest.trim_start_matches('>'), "call")
             } else {
                 return Err(ParseError::UnexpectedToken(format!(
                     "Invalid ZenUML message: {}",
