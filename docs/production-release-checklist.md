@@ -82,6 +82,21 @@ Before publishing:
 - Confirm package size and browser render duration from consumer smoke are recorded in the JSON summary, and that the smoke includes ESM import, CommonJS require, `@evangwt/xmermaid/editor` subpath import/require, browser render through default bundle-relative WASM loading, live editor browser import through `@evangwt/xmermaid/editor`, live editor render, and live editor workflow checks including direction controls and unsupported visual edit blocking.
 - Confirm no generated `dist/` or `pkg/` artifacts are staged unless the release process explicitly requires them.
 
+## Consumer Pin Flow (xmermaid-live)
+
+Between a renderer change and its npm publish, the live app pins the packed
+tarball as `file:vendor/evangwt-xmermaid-X.Y.Z.tgz`. Two traps when re-pinning
+a same-named tarball:
+
+- The lockfile's `integrity` hash pins the old bytes. Recompute with
+  `openssl dgst -sha512 -binary <tgz> | openssl base64 -A` and update the
+  `node_modules/@evangwt/xmermaid` entry, or `npm install` silently serves the
+  stale copy.
+- The app's `.npmrc` sets `replace-registry-host=always`, which rewrites the
+  `file:` resolved path into `file:/registry.npmjs.org/<abs path>` and fails
+  with ENOENT. Install with
+  `npm_config_replace_registry_host=never npm install`.
+
 ## Failure Handling
 
 - `consumer-pack-install` failure belongs to packaging until proven otherwise.
