@@ -138,6 +138,8 @@ export interface SankeyLink {
 export interface SankeyLayout {
   nodes: SankeyNode[];
   links: SankeyLink[];
+  /** `config:` showValues — draw each link's value at its midpoint. */
+  show_values?: boolean;
 }
 
 export interface QuadrantPointLayout {

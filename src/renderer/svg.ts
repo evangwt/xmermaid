@@ -421,6 +421,19 @@ export class SVGRenderer {
       description.textContent = `${link.source} → ${link.target}: ${link.value}`;
       path.appendChild(description);
       group.appendChild(path);
+
+      if (chart.show_values) {
+        const valueLabel = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        valueLabel.classList.add('sankey-link-value');
+        valueLabel.setAttribute('x', String((sourceX + targetX) / 2));
+        valueLabel.setAttribute('y', String((sourceTop + targetTop) / 2 - 4));
+        valueLabel.setAttribute('text-anchor', 'middle');
+        valueLabel.setAttribute('fill', this.theme.colors.nodeText);
+        valueLabel.setAttribute('font-family', this.theme.fontFamily);
+        valueLabel.setAttribute('font-size', String(Math.max(10, this.theme.fontSize - 1)));
+        this.appendLabelLines(valueLabel, String(link.value));
+        group.appendChild(valueLabel);
+      }
     }
 
     const palette = [

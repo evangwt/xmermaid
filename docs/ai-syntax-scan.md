@@ -1,8 +1,8 @@
 # AI-emitted Mermaid syntax — renderer gap scan
 
-- Generated: 2026-11-03T09:43:36.696Z
+- Generated: 2026-11-03T09:51:31.105Z
 - Renderer: `@evangwt/xmermaid@0.4.3` (Mermaid compatibility target 11.16.0)
-- Corpus: 270 probes across 30/30 documented families
+- Corpus: 272 probes across 30/30 documented families
 - Reproduce: `npx vitest run tests/ai-syntax-scan.test.ts`
 
 Result vocabulary: `renders` (clean), `throws` (rejected, message captured),
@@ -15,13 +15,13 @@ rendered executable content — must stay at zero).
 
 | Verdict | Count |
 | --- | ---: |
-| renders | 240 |
+| renders | 243 |
 | literal-markup | 0 |
 | silent-drop | 0 |
 | security-blocked | 11 |
-| throws | 19 |
+| throws | 18 |
 | security-leak | 0 |
-| **total** | **270** |
+| **total** | **272** |
 
 ## Coverage by family
 
@@ -43,7 +43,7 @@ rendered executable content — must stay at zero).
 | mindmap | 9 | 7 | 2 |
 | timeline | 5 | 5 | 0 |
 | zenuml | 9 | 9 | 0 |
-| sankey | 6 | 3 | 3 |
+| sankey | 8 | 6 | 2 |
 | xychart | 6 | 6 | 0 |
 | block | 6 | 5 | 1 |
 | packet | 5 | 5 | 0 |
@@ -65,7 +65,6 @@ rendered executable content — must stay at zero).
 | flowchart | fence naming another language (```js) | throws | UNSUPPORTED_DIAGRAM: Unknown diagram type is not supported yet. |
 | flowchart | unterminated node label | throws | RENDER_ERROR: Flowchart labels cannot be unterminated; add the matching closing delimiter. |
 | sankey | cyclic flow (documented unsupported) | throws | RENDER_ERROR: Sankey diagrams cannot contain cycles. |
-| sankey | config block (documented unsupported) | throws | RENDER_ERROR: Sankey configuration directives are not supported yet. |
 | sankey | non-numeric weight | throws | RENDER_ERROR: Sankey values must be finite positive numbers. |
 | block | nested block (documented unsupported) | throws | RENDER_ERROR: Block nesting, block arrows, custom shapes, classes, styles, configuration, and edge labels are not supported yet. |
 | kanban | metadata key beyond ticket (documented unsupported) | throws | RENDER_ERROR: Kanban task metadata beyond `ticket` is not supported yet. |
@@ -311,7 +310,9 @@ also scanned for unescaped executable tags.
 | sankey-basic | sankey | family-specific | three-column CSV records | renders | texts=3 |
 | sankey-quoted-fields | sankey | family-specific | quoted CSV fields with spaces | renders | texts=2 |
 | sankey-cycle | sankey | family-specific | cyclic flow (documented unsupported) | throws | RENDER_ERROR: Sankey diagrams cannot contain cycles. |
-| sankey-config | sankey | family-specific | config block (documented unsupported) | throws | RENDER_ERROR: Sankey configuration directives are not supported yet. |
+| sankey-config | sankey | family-specific | config block with showValues | renders | texts=3 |
+| sankey-config-unknown-key | sankey | family-specific | config block with an unknown key (warning, renders) | renders | texts=3 |
+| sankey-config-yaml-fence | sankey | family-specific | YAML front-matter config fence | renders | texts=3 |
 | sankey-invalid-value | sankey | family-specific | non-numeric weight | throws | RENDER_ERROR: Sankey values must be finite positive numbers. |
 | xychart-bar | xychart | family-specific | categorical bar series | renders | texts=6 |
 | xychart-line | xychart | family-specific | line series with numeric x-axis | renders | texts=5 |

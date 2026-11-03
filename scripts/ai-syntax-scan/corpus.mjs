@@ -1275,9 +1275,31 @@ export const CORPUS = [
     id: 'sankey-config',
     family: 'sankey',
     category: 'family-specific',
-    variant: 'config block (documented unsupported)',
+    // config: blocks are accepted since 2026-10-26; showValues draws link
+    // values (previously the whole block threw).
+    variant: 'config block with showValues',
     source: lines('sankey', 'config:', '  showValues: true', 'A,B,10'),
-    expect: 'throws',
+    expect: 'renders',
+    mustContain: ['A', 'B'],
+  },
+  {
+    id: 'sankey-config-unknown-key',
+    family: 'sankey',
+    category: 'family-specific',
+    variant: 'config block with an unknown key (warning, renders)',
+    source: lines('sankey', 'config:', '  showValues: true', '  nodeWidth: 20', 'A,B,10'),
+    expect: 'renders',
+    mustContain: ['A', 'B'],
+    note: 'unknown config keys are ignored with a non-blocking warning',
+  },
+  {
+    id: 'sankey-config-yaml-fence',
+    family: 'sankey',
+    category: 'family-specific',
+    variant: 'YAML front-matter config fence',
+    source: lines('sankey', '---', 'config:', '  showValues: true', '---', 'A,B,10'),
+    expect: 'renders',
+    mustContain: ['A', 'B'],
   },
   {
     id: 'sankey-invalid-value',

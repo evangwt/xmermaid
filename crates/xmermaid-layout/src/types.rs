@@ -264,6 +264,9 @@ pub struct SankeyLink {
 pub struct SankeyLayout {
     pub nodes: Vec<SankeyNode>,
     pub links: Vec<SankeyLink>,
+    /// Draw each link's value at its midpoint.
+    #[serde(default)]
+    pub show_values: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QuadrantPointLayout {

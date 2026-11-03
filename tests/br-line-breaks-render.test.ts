@@ -144,6 +144,24 @@ describe('br line breaks render as tspans across every family', () => {
     }
   });
 
+  it('draws sankey link values when showValues is configured', async () => {
+    const renderer = new XMermaid({ container: document.createElement('div') });
+    const { svg, diagnostics } = await renderer.renderToSVGElement(
+      'sankey-beta\nconfig:\n  showValues: true\nA,B,10\nB,C,5',
+      { theme: LIGHT_THEME },
+    );
+    expect((diagnostics ?? []).filter(d => d.severity === 'error')).toEqual([]);
+    expect(svg.querySelectorAll('.sankey-link-value').length).toBe(2);
+    expect(svg.textContent).toContain('10');
+    // Unknown config keys warn without blocking.
+    const warned = await renderer.renderToSVGElement(
+      'sankey-beta\nconfig:\n  showValues: true\n  nodeWidth: 20\nA,B,10',
+      { theme: LIGHT_THEME },
+    );
+    expect((warned.diagnostics ?? []).filter(d => d.severity === 'error')).toEqual([]);
+    expect((warned.diagnostics ?? []).some(d => d.severity === 'warning' && /nodeWidth/.test(d.message))).toBe(true);
+  });
+
   it('renders zenuml create/destroy with visible lifeline messages', async () => {
     const renderer = new XMermaid({ container: document.createElement('div') });
     const { svg, diagnostics } = await renderer.renderToSVGElement(

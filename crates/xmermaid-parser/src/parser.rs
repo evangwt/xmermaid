@@ -1454,10 +1454,46 @@ impl<'a> Parser<'a> {
 
         let mut nodes = Vec::new();
         let mut links = Vec::new();
+        // `config:` blocks and `---` YAML fences are accepted; the only key
+        // with an effect today is `showValues`. Unknown keys are ignored by
+        // the parser (the TS analyzer warns about them without blocking).
+        let mut show_values = false;
+        let mut in_config_block: Option<char> = None;
         for line in lines {
             let statement = line.trim();
             if statement.is_empty() || statement.starts_with("%%") {
                 continue;
+            }
+            if statement == "---" {
+                // A fence closes whichever config mode is open and opens one
+                // otherwise (YAML front matter wraps `config:` entries).
+                in_config_block = if in_config_block.is_some() { None } else { Some('-') };
+                continue;
+            }
+            if in_config_block == Some('-') || statement == "config:" || statement == "sankey:" {
+                if statement == "config:" || statement == "sankey:" {
+                    in_config_block = Some(':');
+                    continue;
+                }
+                let lowered = statement.to_ascii_lowercase();
+                if let Some((key, value)) = lowered.split_once(':') {
+                    if key.trim() == "showvalues" {
+                        show_values = value.trim() == "true";
+                    }
+                }
+                continue;
+            }
+            if in_config_block == Some(':') {
+                if line.starts_with(' ') || line.starts_with('\t') {
+                    let lowered = statement.to_ascii_lowercase();
+                    if let Some((key, value)) = lowered.split_once(':') {
+                        if key.trim() == "showvalues" {
+                            show_values = value.trim() == "true";
+                        }
+                    }
+                    continue;
+                }
+                in_config_block = None;
             }
             let fields = parse_sankey_csv_record(line)?;
             if fields.len() != 3 {
@@ -1487,7 +1523,7 @@ impl<'a> Parser<'a> {
         if sankey_contains_cycle(&nodes, &links) {
             return Err(ParseError::UnexpectedToken("Sankey diagrams cannot contain a cycle.".to_string()));
         }
-        Ok(DiagramAst::Sankey(SankeyAst { nodes, links }))
+        Ok(DiagramAst::Sankey(SankeyAst { nodes, links, show_values }))
     }
 
     fn parse_quadrant(&self) -> Result<DiagramAst, ParseError> {

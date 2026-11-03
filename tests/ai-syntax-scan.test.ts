@@ -83,8 +83,13 @@ const REPORT_PATH = resolve(process.cwd(), 'docs/ai-syntax-scan.md');
  * exist) and sequence-style `->>` / `-->>` arrows (accepted call/return
  * aliases) render; the TS gate narrows to sequence-style keywords and bare
  * return statements. Corpus 268 -> 270, RENDERS_FLOOR 238 -> 240.
+ *
+ * Sankey config round: `config:` blocks and YAML fences are accepted,
+ * showValues draws link values, unknown keys are ignored with a non-blocking
+ * warning. The config probe flips throws -> renders and two config probes
+ * join: corpus 270 -> 272, RENDERS_FLOOR 240 -> 242.
  */
-const RENDERS_FLOOR = 240;
+const RENDERS_FLOOR = 242;
 const THROWS_CEILING = 19;
 const SILENT_DROP_CEILING = 0;
 const LITERAL_MARKUP_CEILING = 0;

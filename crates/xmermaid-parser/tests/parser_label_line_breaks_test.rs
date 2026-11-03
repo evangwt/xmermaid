@@ -244,3 +244,34 @@ fn class_note_empty_text_fails_closed() {
     let error = parse("classDiagram\n  class A\n  note for A \"<br/>\"").unwrap_err();
     assert!(error.to_string().contains("non-empty"), "{error}");
 }
+
+/// Sankey `config:` blocks and YAML fences are accepted; `showValues` flows
+/// into the AST. Unknown keys are ignored here (the TS analyzer warns).
+#[test]
+fn sankey_config_blocks_parse_showvalues() {
+    let DiagramAst::Sankey(ast) = parse_as("sankey-beta\nconfig:\n  showValues: true\nA,B,10") else {
+        panic!("expected sankey");
+    };
+    assert!(ast.show_values);
+}
+
+#[test]
+fn sankey_yaml_fence_parses_and_defaults_to_false() {
+    let DiagramAst::Sankey(ast) = parse_as("sankey-beta\n---\nconfig:\n  showValues: true\n---\nA,B,10") else {
+        panic!("expected sankey");
+    };
+    assert!(ast.show_values);
+    let DiagramAst::Sankey(plain) = parse_as("sankey-beta\nA,B,10") else {
+        panic!("expected sankey");
+    };
+    assert!(!plain.show_values);
+}
+
+#[test]
+fn sankey_config_unknown_keys_are_ignored_without_failing() {
+    let DiagramAst::Sankey(ast) = parse_as("sankey-beta\nconfig:\n  showValues: true\n  nodeWidth: 20\nA,B,10") else {
+        panic!("expected sankey");
+    };
+    assert!(ast.show_values);
+    assert_eq!(ast.links.len(), 1);
+}

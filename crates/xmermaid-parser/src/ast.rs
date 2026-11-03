@@ -726,6 +726,9 @@ pub enum XySeriesKind { Bar, Line }
 pub struct SankeyAst {
     pub nodes: Vec<String>,
     pub links: Vec<SankeyLink>,
+    /// `config:` / YAML block `showValues: true` — link values drawn as labels.
+    #[serde(default)]
+    pub show_values: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

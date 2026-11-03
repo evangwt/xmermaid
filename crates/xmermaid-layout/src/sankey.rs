@@ -74,7 +74,7 @@ pub fn layout(chart: &SankeyAst, config: &LayoutConfig) -> LayoutResult {
         nodes: vec![], edges: vec![],
         dimensions: Dimensions { width: CHART_WIDTH + config.padding * 2.0, height: CHART_HEIGHT + config.padding * 2.0 },
         pie_slices: vec![], xy_chart: None,
-        sankey: Some(SankeyLayout { nodes, links }),
+        sankey: Some(SankeyLayout { nodes, links, show_values: chart.show_values }),
         quadrant_chart: None,
         block_diagram: None,
         kanban_board: None, treemap: None, radar: None, packet: None, venn: None, swimlanes: None, sequence: None, ishikawa: None, wardley: None, cynefin: None,

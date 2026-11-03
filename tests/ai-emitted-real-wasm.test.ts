@@ -281,4 +281,12 @@ it('accepts zenuml multi-arrow forms as call/return aliases', () => {
     { from: 'B', to: 'A', label: 'back', dashed: true },
   ]);
 });
+
+// Sankey `config:` showValues flows through to the layout.
+it('passes sankey showValues config through to the layout', () => {
+  const withValues = layoutFor('sankey-beta\nconfig:\n  showValues: true\nA,B,10\nB,C,5');
+  expect(withValues.sankey.show_values).toBe(true);
+  const without = layoutFor('sankey-beta\nA,B,10');
+  expect(without.sankey.show_values).toBe(false);
+});
 });
