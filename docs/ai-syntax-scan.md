@@ -1,8 +1,8 @@
 # AI-emitted Mermaid syntax — renderer gap scan
 
-- Generated: 2026-11-03T09:51:31.105Z
+- Generated: 2026-11-03T09:58:16.303Z
 - Renderer: `@evangwt/xmermaid@0.4.3` (Mermaid compatibility target 11.16.0)
-- Corpus: 272 probes across 30/30 documented families
+- Corpus: 273 probes across 30/30 documented families
 - Reproduce: `npx vitest run tests/ai-syntax-scan.test.ts`
 
 Result vocabulary: `renders` (clean), `throws` (rejected, message captured),
@@ -15,13 +15,13 @@ rendered executable content — must stay at zero).
 
 | Verdict | Count |
 | --- | ---: |
-| renders | 243 |
+| renders | 245 |
 | literal-markup | 0 |
 | silent-drop | 0 |
 | security-blocked | 11 |
-| throws | 18 |
+| throws | 17 |
 | security-leak | 0 |
-| **total** | **272** |
+| **total** | **273** |
 
 ## Coverage by family
 
@@ -54,7 +54,7 @@ rendered executable content — must stay at zero).
 | treemap | 6 | 6 | 0 |
 | venn | 5 | 4 | 1 |
 | ishikawa | 3 | 3 | 0 |
-| wardley | 4 | 3 | 1 |
+| wardley | 5 | 5 | 0 |
 | cynefin | 5 | 5 | 0 |
 | treeview | 3 | 3 | 0 |
 
@@ -69,7 +69,6 @@ rendered executable content — must stay at zero).
 | block | nested block (documented unsupported) | throws | RENDER_ERROR: Block nesting, block arrows, custom shapes, classes, styles, configuration, and edge labels are not supported yet. |
 | kanban | metadata key beyond ticket (documented unsupported) | throws | RENDER_ERROR: Kanban task metadata beyond `ticket` is not supported yet. |
 | architecture | align directive (documented unsupported) | throws | RENDER_ERROR: Architecture alignment directives, configuration, icon glyphs, and junctions inside groups are not supported yet. |
-| wardley | evolve directive (documented unsupported) | throws | RENDER_ERROR: Wardley evolution, pipelines, annotations, strategies, styles, and configuration are not supported yet. |
 | flowchart | javascript: URL in edge label | security-blocked | diagnostics=security_blocked_url |
 | flowchart | javascript: URL in node label | security-blocked | diagnostics=security_blocked_url |
 | flowchart | click with javascript: URL | security-blocked | diagnostics=security_blocked_click,security_blocked_url |
@@ -351,7 +350,8 @@ also scanned for unescaped executable tags.
 | ishikawa-basic | ishikawa | family-specific | effect with category and cause | renders | texts=3 |
 | ishikawa-nested | ishikawa | family-specific | nested cause | renders | texts=3 |
 | wardley-basic | wardley | family-specific | anchor, component, dependency | renders | texts=7 |
-| wardley-evolve | wardley | family-specific | evolve directive (documented unsupported) | throws | RENDER_ERROR: Wardley evolution, pipelines, annotations, strategies, styles, and configuration are not supported yet. |
+| wardley-evolve | wardley | family-specific | evolve directive | renders | texts=5 |
+| wardley-evolve-label | wardley | family-specific | evolve with a bracketed label | renders | texts=6 |
 | wardley-chinese-title | wardley | labels | Chinese map title | renders | texts=6 |
 | cynefin-basic | cynefin | family-specific | domains with quoted items | renders | texts=8 |
 | cynefin-transition | cynefin | family-specific | labeled transition between domains | renders | texts=8 |

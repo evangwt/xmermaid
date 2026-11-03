@@ -1,4 +1,4 @@
-use crate::types::{Bounds, Dimensions, LayoutConfig, LayoutResult, Point, WardleyComponentLayout, WardleyDependencyLayout, WardleyLayout};
+use crate::types::{Bounds, Dimensions, LayoutConfig, LayoutResult, Point, WardleyComponentLayout, WardleyDependencyLayout, WardleyEvolutionLayout, WardleyLayout};
 use xmermaid_parser::ast::WardleyAst;
 
 const PLOT_WIDTH: f64 = 760.0;
@@ -14,10 +14,27 @@ pub fn layout(diagram: &WardleyAst, config: &LayoutConfig) -> LayoutResult {
         anchor: component.anchor,
     }).collect();
     let dependencies = diagram.dependencies.iter().map(|dependency| WardleyDependencyLayout { from: dependency.from.clone(), to: dependency.to.clone() }).collect();
+    let positions: std::collections::HashMap<&str, Point> = diagram
+        .components
+        .iter()
+        .map(|component| (component.id.as_str(), Point { x: plot.x + component.x * plot.width, y: plot.y + (1.0 - component.y) * plot.height }))
+        .collect();
+    let evolutions = diagram
+        .evolutions
+        .iter()
+        .filter_map(|evolution| {
+            let from = *positions.get(evolution.component.as_str())?;
+            Some(WardleyEvolutionLayout {
+                from,
+                to: Point { x: plot.x + evolution.x * plot.width, y: from.y },
+                label: evolution.label.clone(),
+            })
+        })
+        .collect();
     LayoutResult { pie_show_data: false, pie_title: None, subgraph_boxes: Vec::new(),
         nodes: vec![], edges: vec![], dimensions: Dimensions { width: plot.x + plot.width + config.padding, height: plot.y + plot.height + config.padding },
         pie_slices: vec![], xy_chart: None, sankey: None, quadrant_chart: None, block_diagram: None, kanban_board: None,
         treemap: None, radar: None, packet: None, venn: None, swimlanes: None, sequence: None, ishikawa: None,
-        wardley: Some(WardleyLayout { title: diagram.title.clone(), plot, components, dependencies }), cynefin: None,
+        wardley: Some(WardleyLayout { title: diagram.title.clone(), plot, components, dependencies, evolutions }), cynefin: None,
     }
 }

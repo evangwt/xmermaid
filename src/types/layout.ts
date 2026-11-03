@@ -263,7 +263,8 @@ export interface IshikawaCauseLayout { label: string; parent: string | null; dep
 export interface IshikawaLayout { effect: string; effect_bounds: Bounds; spine_start: Point; spine_end: Point; causes: IshikawaCauseLayout[]; }
 export interface WardleyComponentLayout { id: string; label: string; center: Point; anchor: boolean; }
 export interface WardleyDependencyLayout { from: string; to: string; }
-export interface WardleyLayout { title: string; plot: Bounds; components: WardleyComponentLayout[]; dependencies: WardleyDependencyLayout[]; }
+export interface WardleyEvolutionLayout { from: Point; to: Point; label?: string; }
+export interface WardleyLayout { title: string; plot: Bounds; components: WardleyComponentLayout[]; dependencies: WardleyDependencyLayout[]; evolutions: WardleyEvolutionLayout[]; }
 export interface CynefinItemLayout { label: string; }
 export interface CynefinDomainLayout { id: string; label: string; bounds: Bounds; items: CynefinItemLayout[]; }
 export interface CynefinTransitionLayout { from: string; to: string; label: string; }

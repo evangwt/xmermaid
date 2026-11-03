@@ -944,7 +944,28 @@ pub struct EventModelingAst { pub frames: Vec<EventFrame> }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EventFrame { pub id: String, pub entity_type: String, pub entity: String, pub reset: bool }
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct WardleyAst { pub title: String, pub components: Vec<WardleyComponent>, pub dependencies: Vec<WardleyDependency> }
+pub struct WardleyAst {
+    pub title: String,
+    pub components: Vec<WardleyComponent>,
+    pub dependencies: Vec<WardleyDependency>,
+    /// `evolve X 0.85 [label]` directives: the component moves along the
+    /// evolution axis to the target coordinate (dashed arrow from its
+    /// current position), label optional.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evolutions: Vec<WardleyEvolution>,
+}
+
+/// One `evolve` directive. Target visibility stays at the component's y.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WardleyEvolution {
+    /// Declared component id; validated after the loop like class notes.
+    pub component: String,
+    /// Evolution-axis target in [0, 1].
+    pub x: f64,
+    /// Optional `Evolved Label` text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WardleyComponent { pub id: String, pub label: String, pub x: f64, pub y: f64, pub anchor: bool }
 #[derive(Debug, Clone, Serialize, Deserialize)]

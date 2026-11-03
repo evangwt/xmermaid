@@ -499,11 +499,13 @@ describe('support matrix production contract', () => {
   });
 
   it('blocks advanced Wardley syntax before the WASM render path', () => {
-    expect(analyzeSupport('wardley-beta\n  component Tea [0.63, 0.81]\n  evolve Tea 0.8')).toMatchObject({
+    // `evolve` renders now; pipelines stay unsupported.
+    expect(analyzeSupport('wardley-beta\n  component Tea [0.63, 0.81]\n  pipeline Tea')).toMatchObject({
       diagramType: 'wardley',
       status: 'partial',
       unsupportedFeatures: [expect.objectContaining({ id: 'wardley.advanced', severity: 'error', range: expect.objectContaining({ startLine: 3 }) })],
     });
+    expect(analyzeSupport('wardley-beta\n  component Tea [0.63, 0.81]\n  evolve Tea 0.8 [Hot]').unsupportedFeatures).toEqual([]);
   });
 
   it('reports requirement blocks and semantic relationships as partial instead of planned', () => {
@@ -1044,6 +1046,7 @@ const SUPPORT_RENDER_SAMPLES: Record<string, string> = {
   'swimlanes::labels.htmlSanitized': 'swimlane-beta LR\n  subgraph You\n    a[one<br/>two]\n  end',
   'ishikawa::labels.htmlSanitized': 'ishikawa-beta\n  one<br/>two\n  Category\n    Cause',
   'event-modeling::labels.htmlSanitized': 'eventmodeling\n  tf 01 ui one<br/>two',
+  'wardley::wardley.evolution': 'wardley-beta\ncomponent A [0.3, 0.5]\nevolve A 0.8 [Evolved]',
   'wardley::labels.htmlSanitized': 'wardley-beta\ntitle one<br/>two\nanchor A [0.9, 0.8]',
   'cynefin::labels.htmlSanitized': 'cynefin-beta\n  clear\n  "one<br/>two"',
   'treeview::labels.htmlSanitized': 'tree\n  Root\n    one<br/>two',

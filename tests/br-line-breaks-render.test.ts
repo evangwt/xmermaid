@@ -144,6 +144,29 @@ describe('br line breaks render as tspans across every family', () => {
     }
   });
 
+  it('draws wardley evolution arrows with labels and keeps them inside the plot', async () => {
+    const renderer = new XMermaid({ container: document.createElement('div') });
+    const { svg } = await renderer.renderToSVGElement(
+      'wardley-beta\ntitle Map\ncomponent Tea [0.3, 0.6]\nevolve Tea 0.8 [Commodity]',
+      { theme: LIGHT_THEME },
+    );
+    const arrows = svg.querySelectorAll('.wardley-evolution');
+    expect(arrows.length).toBe(1);
+    const arrow = arrows[0]!;
+    expect(arrow.getAttribute('stroke-dasharray')).toBeTruthy();
+    // Geometry gate: the arrow starts at the component, stays level, and ends
+    // inside the plot area.
+    const x1 = Number(arrow.getAttribute('x1'));
+    const x2 = Number(arrow.getAttribute('x2'));
+    const y1 = Number(arrow.getAttribute('y1'));
+    const y2 = Number(arrow.getAttribute('y2'));
+    expect(x2).toBeGreaterThan(x1);
+    expect(y1).toBe(y2);
+    const width = Number(svg.getAttribute('width'));
+    expect(x2).toBeLessThanOrEqual(width);
+    expect(svg.textContent).toContain('Commodity');
+  });
+
   it('draws sankey link values when showValues is configured', async () => {
     const renderer = new XMermaid({ container: document.createElement('div') });
     const { svg, diagnostics } = await renderer.renderToSVGElement(

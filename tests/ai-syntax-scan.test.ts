@@ -88,8 +88,12 @@ const REPORT_PATH = resolve(process.cwd(), 'docs/ai-syntax-scan.md');
  * showValues draws link values, unknown keys are ignored with a non-blocking
  * warning. The config probe flips throws -> renders and two config probes
  * join: corpus 270 -> 272, RENDERS_FLOOR 240 -> 242.
+ *
+ * Wardley evolution round: `evolve Component target [Label]` draws a dashed
+ * arrow along the evolution axis; the evolve probe flips throws -> renders
+ * and a labeled variant joins: corpus 272 -> 273, RENDERS_FLOOR 242 -> 243.
  */
-const RENDERS_FLOOR = 242;
+const RENDERS_FLOOR = 243;
 const THROWS_CEILING = 19;
 const SILENT_DROP_CEILING = 0;
 const LITERAL_MARKUP_CEILING = 0;

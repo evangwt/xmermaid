@@ -1639,9 +1639,19 @@ export const CORPUS = [
     id: 'wardley-evolve',
     family: 'wardley',
     category: 'family-specific',
-    variant: 'evolve directive (documented unsupported)',
+    // evolve renders as a dashed arrow since 2026-10-26 (previously threw).
+    variant: 'evolve directive',
     source: lines('wardley-beta', 'component A [0.5, 0.5]', 'evolve A 0.8'),
-    expect: 'throws',
+    expect: 'renders',
+  },
+  {
+    id: 'wardley-evolve-label',
+    family: 'wardley',
+    category: 'family-specific',
+    variant: 'evolve with a bracketed label',
+    source: lines('wardley-beta', 'component A [0.3, 0.5]', 'evolve A 0.8 [Evolved A]'),
+    expect: 'renders',
+    mustContain: ['Evolved A'],
   },
   {
     id: 'wardley-chinese-title',

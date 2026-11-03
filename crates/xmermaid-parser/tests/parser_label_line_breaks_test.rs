@@ -275,3 +275,27 @@ fn sankey_config_unknown_keys_are_ignored_without_failing() {
     assert!(ast.show_values);
     assert_eq!(ast.links.len(), 1);
 }
+
+/// Wardley `evolve` directives parse with the target coordinate and optional
+/// label; unknown components fail closed.
+#[test]
+fn wardley_evolve_parses_coordinate_and_optional_label() {
+    let DiagramAst::Wardley(ast) = parse_as("wardley-beta\ncomponent A [0.3, 0.5]\nevolve A 0.8 [Evolved A]") else {
+        panic!("expected wardley");
+    };
+    assert_eq!(ast.evolutions.len(), 1);
+    assert_eq!(ast.evolutions[0].component, "A");
+    assert_eq!(ast.evolutions[0].x, 0.8);
+    assert_eq!(ast.evolutions[0].label.as_deref(), Some("Evolved A"));
+    let bare = parse_as("wardley-beta\ncomponent A [0.3, 0.5]\nevolve A 0.9");
+    let DiagramAst::Wardley(plain) = bare else { panic!("expected wardley") };
+    assert_eq!(plain.evolutions[0].label, None);
+}
+
+#[test]
+fn wardley_evolve_rejects_unknown_component_and_out_of_range_target() {
+    let unknown = parse("wardley-beta\ncomponent A [0.3, 0.5]\nevolve Ghost 0.8").unwrap_err();
+    assert!(unknown.to_string().contains("declared component"), "{unknown}");
+    let out_of_range = parse("wardley-beta\ncomponent A [0.3, 0.5]\nevolve A 1.4").unwrap_err();
+    assert!(out_of_range.to_string().contains("between 0 and 1"), "{out_of_range}");
+}

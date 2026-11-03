@@ -1058,6 +1058,29 @@ export class SVGRenderer {
       const label = document.createElementNS('http://www.w3.org/2000/svg', 'text'); label.classList.add('wardley-component-label');
       label.setAttribute('x', String(component.center.x)); label.setAttribute('y', String(component.center.y + (component.anchor ? -13 : 5))); label.setAttribute('text-anchor', 'middle'); label.setAttribute('fill', this.theme.colors.nodeText); label.setAttribute('font-family', this.theme.fontFamily); label.setAttribute('font-size', String(Math.max(10, this.theme.fontSize - 1))); label.setAttribute('font-weight', component.anchor ? '700' : '600'); this.appendLabelLines(label, component.label); item.appendChild(label); group.appendChild(item);
     }
+    // Hand-built layouts (tests, integrations) may omit the array.
+    for (const evolution of chart.evolutions ?? []) {
+      const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      arrow.classList.add('wardley-evolution');
+      arrow.setAttribute('x1', String(evolution.from.x)); arrow.setAttribute('y1', String(evolution.from.y));
+      arrow.setAttribute('x2', String(evolution.to.x)); arrow.setAttribute('y2', String(evolution.to.y));
+      arrow.setAttribute('stroke', this.theme.colors.edgeStroke); arrow.setAttribute('stroke-width', '1.5');
+      arrow.setAttribute('stroke-dasharray', '6 5'); arrow.setAttribute('marker-end', 'url(#wardley-arrow)');
+      group.appendChild(arrow);
+      if (evolution.label) {
+        const evolutionLabel = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        evolutionLabel.classList.add('wardley-evolution-label');
+        evolutionLabel.setAttribute('x', String((evolution.from.x + evolution.to.x) / 2));
+        evolutionLabel.setAttribute('y', String(evolution.from.y - 12));
+        evolutionLabel.setAttribute('text-anchor', 'middle');
+        evolutionLabel.setAttribute('fill', this.theme.colors.nodeText);
+        evolutionLabel.setAttribute('font-family', this.theme.fontFamily);
+        evolutionLabel.setAttribute('font-size', String(Math.max(10, this.theme.fontSize - 1)));
+        evolutionLabel.setAttribute('font-style', 'italic');
+        this.appendLabelLines(evolutionLabel, evolution.label);
+        group.appendChild(evolutionLabel);
+      }
+    }
     if (chart.title) {
       const title = document.createElementNS('http://www.w3.org/2000/svg', 'text'); title.classList.add('wardley-title');
       title.setAttribute('x', String(chart.plot.x)); title.setAttribute('y', String(chart.plot.y - 20)); title.setAttribute('fill', this.theme.colors.nodeText); title.setAttribute('font-family', this.theme.fontFamily); title.setAttribute('font-size', String(this.theme.fontSize + 4)); title.setAttribute('font-weight', '700'); this.appendLabelLines(title, chart.title); group.appendChild(title);

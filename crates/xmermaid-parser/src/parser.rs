@@ -2062,9 +2062,34 @@ impl<'a> Parser<'a> {
         let mut title = String::new();
         let mut components = Vec::new();
         let mut dependencies = Vec::new();
+        let mut evolutions: Vec<WardleyEvolution> = Vec::new();
         for line in lines {
             if let Some(value) = line.strip_prefix("title ") {
                 title = sanitize_label_text(value.trim().trim_matches('"'));
+                continue;
+            }
+            // `evolve Component 0.85 [Evolved Label]`: target x required,
+            // optional quoted label. The component must be declared before
+            // or after the directive (validated after the loop).
+            if let Some(rest) = line.strip_prefix("evolve ") {
+                let rest = rest.trim();
+                let (name, remainder) = rest.split_once(char::is_whitespace)
+                    .ok_or_else(|| ParseError::UnexpectedToken(format!("Wardley evolve requires a component and a target evolution: {}", line)))?;
+                let name = name.trim();
+                let (coordinate_text, label) = match remainder.split_once('[') {
+                    Some((coordinates, label)) => (
+                        coordinates.trim(),
+                        Some(sanitize_label_text(label.trim().strip_suffix(']').and_then(|text| text.strip_prefix('"')).and_then(|text| text.strip_suffix('"')).or_else(|| label.trim().strip_suffix(']')).unwrap_or(label.trim()))),
+                    ),
+                    None => (remainder.trim(), None),
+                };
+                let x = coordinate_text.trim().parse::<f64>().ok()
+                    .filter(|value| value.is_finite() && (0.0..=1.0).contains(value))
+                    .ok_or_else(|| ParseError::UnexpectedToken(format!("Wardley evolution must be between 0 and 1: {}", line)))?;
+                if name.is_empty() {
+                    return Err(ParseError::UnexpectedToken(format!("Wardley evolve requires a component: {}", line)));
+                }
+                evolutions.push(WardleyEvolution { component: name.to_string(), x, label });
                 continue;
             }
             let (kind, value) = if let Some(value) = line.strip_prefix("anchor ") {
@@ -2099,7 +2124,15 @@ impl<'a> Parser<'a> {
         if components.is_empty() || dependencies.iter().any(|dependency: &WardleyDependency| !components.iter().any(|component| component.id == dependency.from) || !components.iter().any(|component| component.id == dependency.to)) {
             return Err(ParseError::EmptyInput);
         }
-        Ok(DiagramAst::Wardley(WardleyAst { title, components, dependencies }))
+        for evolution in &evolutions {
+            if !components.iter().any(|component| component.id == evolution.component) {
+                return Err(ParseError::UnexpectedToken(format!(
+                    "Wardley evolution must reference a declared component: {}",
+                    evolution.component
+                )));
+            }
+        }
+        Ok(DiagramAst::Wardley(WardleyAst { title, components, dependencies, evolutions }))
     }
 
     fn parse_cynefin(&self) -> Result<DiagramAst, ParseError> {

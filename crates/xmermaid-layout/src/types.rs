@@ -536,6 +536,17 @@ pub struct WardleyLayout {
     pub plot: Bounds,
     pub components: Vec<WardleyComponentLayout>,
     pub dependencies: Vec<WardleyDependencyLayout>,
+    /// Dashed evolve arrows from the component's current position to the
+    /// target evolution coordinate at the component's visibility.
+    pub evolutions: Vec<WardleyEvolutionLayout>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WardleyEvolutionLayout {
+    pub from: Point,
+    pub to: Point,
+    /// Sanitized `Evolved Label` text, drawn above the arrow midpoint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CynefinItemLayout {

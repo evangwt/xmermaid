@@ -289,4 +289,16 @@ it('passes sankey showValues config through to the layout', () => {
   const without = layoutFor('sankey-beta\nA,B,10');
   expect(without.sankey.show_values).toBe(false);
 });
+
+// Wardley `evolve` produces a dashed-arrow geometry from the component to
+// the target coordinate at the component's visibility.
+it('computes wardley evolution arrow geometry', () => {
+  const layout = layoutFor('wardley-beta\ncomponent A [0.3, 0.5]\nevolve A 0.8 [Evolved]');
+  const wardley = layout.wardley;
+  const component = wardley.components.find((item: any) => item.id === 'A');
+  const evolution = wardley.evolutions[0];
+  expect(evolution.from).toEqual(component.center);
+  expect(evolution.to.y).toBe(component.center.y);
+  expect(evolution.label).toBe('Evolved');
+});
 });
