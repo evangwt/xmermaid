@@ -119,9 +119,16 @@ fn test_layout_zenuml_calls_and_returns_preserve_arrow_semantics() {
     .unwrap();
     let result = compute_layout(&ast, &config_for_ast(&ast));
 
-    assert_eq!(result.nodes.len(), 2);
-    assert_eq!(result.edges.len(), 2);
-    assert_eq!(result.edges[0].style, EdgeStyle::Arrow);
-    assert_eq!(result.edges[1].style, EdgeStyle::Dotted);
-    assert_eq!(result.edges[1].label.as_deref(), Some("Token"));
+    // ZenUML lowers onto the sequence layout (it is a sequence dialect):
+    // participants sit on lifelines and call/return keep their solid/dashed
+    // semantics as message line styles instead of flowchart edges.
+    let sequence = result
+        .sequence
+        .as_ref()
+        .expect("zenuml lays out as a sequence diagram");
+    assert_eq!(sequence.participants.len(), 2);
+    assert_eq!(sequence.messages.len(), 2);
+    assert_eq!(sequence.messages[0].dashed, false);
+    assert_eq!(sequence.messages[1].dashed, true);
+    assert_eq!(sequence.messages[1].label, "Token");
 }

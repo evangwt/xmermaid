@@ -500,6 +500,20 @@ fn note_geometry(text: &str) -> (f64, f64, Vec<String>) {
 }
 
 fn wrap_text(text: &str, max_width: f64) -> Vec<String> {
+    // Explicit breaks (a sanitized `<br/>`) start a new line; each segment is
+    // then width-wrapped independently so a long note line still folds.
+    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+    let mut lines = Vec::new();
+    for segment in normalized.split('\n') {
+        lines.extend(wrap_segment(segment, max_width));
+    }
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    lines
+}
+
+fn wrap_segment(text: &str, max_width: f64) -> Vec<String> {
     let mut lines = Vec::new();
     let mut line = String::new();
     let mut width = 0.0;

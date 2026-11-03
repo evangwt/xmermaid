@@ -45,7 +45,7 @@ pub fn layout(diagram: &EventModelingAst, config: &LayoutConfig) -> LayoutResult
             bounds: Bounds::from_center(center, config.node_width, config.node_height),
             shape: NodeShape::RoundedRect,
             label: format!("{} · {}", frame.id, frame.entity),
-            label_lines: vec![],
+            label_lines: format!("{} · {}", frame.id, frame.entity).split('\n').map(ToString::to_string).collect(),
             style: None,
         }
     }).collect::<Vec<_>>();

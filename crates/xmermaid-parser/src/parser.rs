@@ -274,6 +274,7 @@ impl<'a> Parser<'a> {
         let mut class_definitions: std::collections::HashMap<String, NodeStyle> = std::collections::HashMap::new();
         let mut class_assignments: Vec<(Vec<String>, String)> = Vec::new();
         let mut direction = FlowDirection::LR;
+        let mut notes: Vec<ClassNote> = Vec::new();
 
         let mut lines = body_lines(self.input).peekable();
         while let Some(line) = lines.next() {
@@ -371,11 +372,14 @@ impl<'a> Parser<'a> {
                 continue;
             }
 
-            // `note for ClassName "text"` / `note left of X "t"` / `note right
-            // of X "t"` / floating `note "t"`. Notes have no static SVG
-            // equivalent yet, but AI-authored class diagrams emit them
-            // constantly; accept and skip so a note never fails the diagram.
-            if statement.starts_with("note ") || statement == "note" {
+            // `note for ClassName "text"` / `note left of X "t"` / `note
+            // right of X "t"` / floating `note "t"`. Text is sanitized
+            // (explicit `<br>` becomes a line break); targets are validated
+            // after the loop so a note may precede its class declaration.
+            // The left/right placement hint is parsed but not honored — the
+            // static layout auto-places the note box.
+            if statement.starts_with("note ") {
+                notes.push(parse_class_note(statement)?);
                 continue;
             }
 
@@ -519,7 +523,16 @@ impl<'a> Parser<'a> {
         if classes.is_empty() {
             return Err(ParseError::EmptyInput);
         }
-        Ok(DiagramAst::Class(ClassAst { classes, relations, namespaces, styles, direction }))
+        for note in &notes {
+            let Some(target) = &note.target else { continue };
+            if !classes.iter().any(|class| &class.id == target) {
+                return Err(ParseError::UnexpectedToken(format!(
+                    "Class notes must reference a declared class: {}",
+                    target
+                )));
+            }
+        }
+        Ok(DiagramAst::Class(ClassAst { classes, relations, namespaces, styles, direction, notes }))
     }
 
     fn parse_state(&self) -> Result<DiagramAst, ParseError> {
@@ -821,7 +834,7 @@ impl<'a> Parser<'a> {
                 continue;
             }
             if let Some(value) = statement.strip_prefix("title ") {
-                title = value.trim().trim_matches('"').to_string();
+                title = sanitize_label_text(value.trim().trim_matches('"'));
                 continue;
             }
             if let Some(value) = statement.strip_prefix("dateFormat ") {
@@ -872,7 +885,7 @@ impl<'a> Parser<'a> {
                 if takes_ascii_keyword(rest, b"title") {
                     let value = rest[5..].trim().trim_matches('"').trim();
                     if value.is_empty() { return Err(ParseError::UnexpectedToken("Pie titles cannot be empty.".to_string())); }
-                    title = value.to_string();
+                    title = sanitize_label_text(value);
                     continue;
                 }
                 if !rest.is_empty() { return Err(ParseError::UnexpectedToken(format!("Unsupported Pie header: {}", statement))); }
@@ -881,14 +894,14 @@ impl<'a> Parser<'a> {
             if let Some(value) = statement.strip_prefix("title ") {
                 let value = value.trim().trim_matches('"').trim();
                 if value.is_empty() { return Err(ParseError::UnexpectedToken("Pie titles cannot be empty.".to_string())); }
-                title = value.to_string();
+                title = sanitize_label_text(value);
                 continue;
             }
             let (label, value) = statement.split_once(':').ok_or_else(|| ParseError::UnexpectedToken(format!("Invalid Pie slice: {}", statement)))?;
             let label = label.trim().trim_matches('"');
             let value = value.trim().parse::<f64>().map_err(|_| ParseError::UnexpectedToken(format!("Pie values must be numeric: {}", statement)))?;
             if label.is_empty() || value <= 0.0 { return Err(ParseError::UnexpectedToken(format!("Invalid Pie slice: {}", statement))); }
-            slices.push(PieSlice { label: label.to_string(), value });
+            slices.push(PieSlice { label: sanitize_label_text(label), value });
         }
         if slices.is_empty() { return Err(ParseError::EmptyInput); }
         Ok(DiagramAst::Pie(PieAst { title, slices, show_data }))
@@ -1197,9 +1210,56 @@ impl<'a> Parser<'a> {
     fn parse_zenuml(&self) -> Result<DiagramAst, ParseError> {
         let mut participants = Vec::new();
         let mut messages = Vec::new();
+        // Source-order event stream for the sequence layout: block frames and
+        // message order, mirroring how the sequence parser models `alt` /
+        // `loop` control flow.
+        let mut events: Vec<SequenceEvent> = Vec::new();
+        let mut open_blocks = 0_usize;
         for line in body_lines(self.input) {
             let statement = line.trim();
             if statement.is_empty() || statement.starts_with("%%") {
+                continue;
+            }
+            // One-line closers such as `} else {` and `} else if (c) {`:
+            // strip leading `}` tokens (closing frames) and keep parsing the
+            // remainder of the line as a fresh statement. A leading `}` in
+            // front of `else` does NOT close the frame — `if/else` is one
+            // `alt` frame with a divider, exactly like sequence `alt/else/end`.
+            let mut statement = statement;
+            while let Some(rest) = statement.strip_prefix('}') {
+                let remainder = rest.trim_start();
+                let lowered = remainder.to_ascii_lowercase();
+                if lowered.starts_with("else ") || lowered == "else{" {
+                    statement = remainder;
+                    break;
+                }
+                if open_blocks == 0 {
+                    return Err(ParseError::UnexpectedToken(
+                        "ZenUML closing braces must close a control block.".to_string(),
+                    ));
+                }
+                open_blocks -= 1;
+                events.push(SequenceEvent::BlockEnd);
+                statement = remainder;
+            }
+            if statement.is_empty() {
+                continue;
+            }
+            if let Some(control) = parse_zenuml_control(statement)? {
+                match control {
+                    ZenUmlControl::Open(kind, label) => {
+                        open_blocks += 1;
+                        events.push(SequenceEvent::BlockStart { block: kind, label, color: None });
+                    }
+                    ZenUmlControl::Divider(label) => {
+                        if open_blocks == 0 {
+                            return Err(ParseError::UnexpectedToken(
+                                "ZenUML else clauses must appear inside an if block.".to_string(),
+                            ));
+                        }
+                        events.push(SequenceEvent::BlockDivider { divider: SequenceBlockDividerKind::Else, label });
+                    }
+                }
                 continue;
             }
             // Participant and actor declarations pre-register columns.
@@ -1243,6 +1303,7 @@ impl<'a> Parser<'a> {
                     participants.push(participant.to_string());
                 }
             }
+            events.push(SequenceEvent::Message { message_index: messages.len() });
             messages.push(ZenUmlMessage {
                 from: from.to_string(),
                 to: to.to_string(),
@@ -1253,9 +1314,15 @@ impl<'a> Parser<'a> {
         if messages.is_empty() {
             return Err(ParseError::EmptyInput);
         }
+        if open_blocks > 0 {
+            return Err(ParseError::UnexpectedToken(
+                "ZenUML control blocks must be closed with '}'.".to_string(),
+            ));
+        }
         Ok(DiagramAst::ZenUml(ZenUmlAst {
             participants,
             messages,
+            events,
         }))
     }
 
@@ -1323,7 +1390,17 @@ impl<'a> Parser<'a> {
                 if maximum <= minimum { (minimum, minimum + 1.0) } else { (minimum, maximum) }
             }
         };
-        Ok(DiagramAst::XyChart(XyChartAst { title, x_labels, x_range, x_title, y_title, horizontal, y_min, y_max, series }))
+        Ok(DiagramAst::XyChart(XyChartAst {
+            title: sanitize_label_text(&title),
+            x_labels: x_labels.iter().map(|label| sanitize_label_text(label)).collect(),
+            x_range,
+            x_title: sanitize_label_text(&x_title),
+            y_title: sanitize_label_text(&y_title),
+            horizontal,
+            y_min,
+            y_max,
+            series,
+        }))
     }
 
     fn parse_sankey(&self) -> Result<DiagramAst, ParseError> {
@@ -1347,19 +1424,19 @@ impl<'a> Parser<'a> {
                     line
                 )));
             }
-            let source = fields[0].trim();
-            let target = fields[1].trim();
+            let source = sanitize_label_text(fields[0].trim());
+            let target = sanitize_label_text(fields[1].trim());
             let value = fields[2].trim().parse::<f64>().ok().filter(|value| value.is_finite() && *value > 0.0)
                 .ok_or_else(|| ParseError::UnexpectedToken(format!("Sankey values must be finite and positive: {}", line)))?;
             if source.is_empty() || target.is_empty() {
                 return Err(ParseError::UnexpectedToken(format!("Sankey source and target cannot be empty: {}", line)));
             }
-            for node in [source, target] {
+            for node in [&source, &target] {
                 if !nodes.iter().any(|known| known == node) {
-                    nodes.push(node.to_string());
+                    nodes.push(node.clone());
                 }
             }
-            links.push(SankeyLink { source: source.to_string(), target: target.to_string(), value });
+            links.push(SankeyLink { source, target, value });
         }
 
         if links.is_empty() {
@@ -1622,7 +1699,7 @@ impl<'a> Parser<'a> {
                 if value.trim().is_empty() {
                     return Err(ParseError::UnexpectedToken("Radar titles cannot be empty.".to_string()));
                 }
-                title = value.trim().trim_matches('"').to_string();
+                title = sanitize_label_text(value.trim().trim_matches('"'));
             } else if let Some(value) = statement.strip_prefix("axis ") {
                 for item in value.split(',') {
                     let (id, label) = parse_radar_named_item(item.trim(), "axis")?;
@@ -1699,7 +1776,7 @@ impl<'a> Parser<'a> {
                 if value.trim().is_empty() || !title.is_empty() {
                     return Err(ParseError::UnexpectedToken(format!("Packet titles must be non-empty and declared once: {}", statement)));
                 }
-                title = value.trim().trim_matches('"').to_string();
+                title = sanitize_label_text(value.trim().trim_matches('"'));
                 continue;
             }
 
@@ -1743,7 +1820,7 @@ impl<'a> Parser<'a> {
         let mut title = String::new(); let mut sets = Vec::new(); let mut unions = Vec::new();
         for line in lines {
             let statement = line.trim();
-            if let Some(value) = statement.strip_prefix("title ") { if value.trim().is_empty() || !title.is_empty() { return Err(ParseError::UnexpectedToken(format!("Venn titles must be non-empty and declared once: {}", statement))); } title = value.trim().trim_matches('"').to_string(); continue; }
+            if let Some(value) = statement.strip_prefix("title ") { if value.trim().is_empty() || !title.is_empty() { return Err(ParseError::UnexpectedToken(format!("Venn titles must be non-empty and declared once: {}", statement))); } title = sanitize_label_text(value.trim().trim_matches('"')); continue; }
             if let Some(value) = statement.strip_prefix("set ") {
                 let (id, label) = parse_venn_named(value, "set")?;
                 if sets.iter().any(|set: &VennSet| set.id == id) { return Err(ParseError::UnexpectedToken(format!("Duplicate Venn set: {}", id))); }
@@ -1845,12 +1922,12 @@ impl<'a> Parser<'a> {
             let parent = if depth == 0 { None } else { Some(parents[depth - 1].clone()) };
             parents.truncate(depth);
             parents.push(label.to_string());
-            causes.push(IshikawaCause { label: label.to_string(), parent, depth });
+            causes.push(IshikawaCause { label: sanitize_label_text(label), parent, depth });
         }
         if causes.is_empty() {
             return Err(ParseError::EmptyInput);
         }
-        Ok(DiagramAst::Ishikawa(IshikawaAst { effect: effect.to_string(), causes }))
+        Ok(DiagramAst::Ishikawa(IshikawaAst { effect: sanitize_label_text(effect), causes }))
     }
 
     fn parse_event_modeling(&self) -> Result<DiagramAst, ParseError> {
@@ -1889,7 +1966,7 @@ impl<'a> Parser<'a> {
             if entity.is_empty() || frames.iter().any(|frame: &EventFrame| frame.id == id) {
                 return Err(ParseError::UnexpectedToken(format!("Event Modeling time frames require unique ids and non-empty entities: {}", line)));
             }
-            frames.push(EventFrame { id: id.to_string(), entity_type: entity_type.to_string(), entity, reset });
+            frames.push(EventFrame { id: id.to_string(), entity_type: entity_type.to_string(), entity: sanitize_label_text(&entity), reset });
         }
 
         if frames.is_empty() {
@@ -1909,7 +1986,7 @@ impl<'a> Parser<'a> {
         let mut dependencies = Vec::new();
         for line in lines {
             if let Some(value) = line.strip_prefix("title ") {
-                title = value.trim().trim_matches('"').to_string();
+                title = sanitize_label_text(value.trim().trim_matches('"'));
                 continue;
             }
             let (kind, value) = if let Some(value) = line.strip_prefix("anchor ") {
@@ -1967,7 +2044,7 @@ impl<'a> Parser<'a> {
                 if !title.is_empty() {
                     return Err(ParseError::UnexpectedToken("Cynefin diagrams can only declare one title.".to_string()));
                 }
-                title = value.trim().trim_matches('"').to_string();
+                title = sanitize_label_text(value.trim().trim_matches('"'));
                 if title.is_empty() {
                     return Err(ParseError::UnexpectedToken("Cynefin titles cannot be empty.".to_string()));
                 }
@@ -1979,7 +2056,7 @@ impl<'a> Parser<'a> {
                 if !DOMAIN_IDS.contains(&from) || !DOMAIN_IDS.contains(&to) || from == to {
                     return Err(ParseError::UnexpectedToken(format!("Cynefin transitions must connect distinct fixed domains: {}", line)));
                 }
-                transitions.push(CynefinTransition { from: from.to_string(), to: to.to_string(), label: label.to_string() });
+                transitions.push(CynefinTransition { from: from.to_string(), to: to.to_string(), label: sanitize_label_text(label) });
                 active_domain = None;
                 continue;
             }
@@ -1993,7 +2070,7 @@ impl<'a> Parser<'a> {
                 return Err(ParseError::UnexpectedToken("Cynefin items cannot be empty.".to_string()));
             }
             let index = active_domain.ok_or_else(|| ParseError::UnexpectedToken(format!("Cynefin items must appear within a fixed domain: {}", line)))?;
-            domains[index].items.push(item.to_string());
+            domains[index].items.push(sanitize_label_text(item));
         }
 
         Ok(DiagramAst::Cynefin(CynefinAst { title, domains, transitions }))
@@ -3807,6 +3884,50 @@ fn parse_class_style_properties(value: &str) -> Result<NodeStyle, ParseError> {
     Ok(style)
 }
 
+/// Parse `note for X "t"`, `note left of X "t"`, `note right of X "t"`, or a
+/// floating `note "t"`. Quotes are optional for AI tolerance; the text is
+/// sanitized so `<br>` becomes a real line break.
+fn parse_class_note(statement: &str) -> Result<ClassNote, ParseError> {
+    let rest = statement.strip_prefix("note ").unwrap_or("").trim();
+    let (target, text) = if let Some(tail) = rest.strip_prefix("for ") {
+        split_class_note_target(tail)?
+    } else if let Some(tail) = rest.strip_prefix("left of ") {
+        split_class_note_target(tail)?
+    } else if let Some(tail) = rest.strip_prefix("right of ") {
+        split_class_note_target(tail)?
+    } else {
+        (None, rest)
+    };
+    let text = text.trim().trim_start_matches(['"', '\'']).trim_end_matches(['"', '\'']);
+    let text = sanitize_label_text(text);
+    if text.is_empty() {
+        return Err(ParseError::UnexpectedToken(format!(
+            "Class notes require non-empty text: {}",
+            statement
+        )));
+    }
+    Ok(ClassNote { target, text })
+}
+
+/// Split `ClassName rest-of-line` into the target id and the remaining text.
+fn split_class_note_target(tail: &str) -> Result<(Option<String>, &str), ParseError> {
+    let tail = tail.trim();
+    let (target, text) = tail
+        .split_once(char::is_whitespace)
+        .unwrap_or((tail, ""));
+    // Class names are lenient here (a whitespace-delimited word, mirroring
+    // `class` declarations); whether the class exists is validated later
+    // against the declared set.
+    let target = target.trim();
+    if target.is_empty() {
+        return Err(ParseError::UnexpectedToken(format!(
+            "Class notes require a class name: {}",
+            tail
+        )));
+    }
+    Ok((Some(target.to_string()), text))
+}
+
 fn parse_class_relation(statement: &str) -> Result<Option<ClassRelation>, ParseError> {
     // Relation tokens; earlier entries win ties via leftmost position matching.
     const TOKENS: [(&str, ClassRelationKind, ArrowSide); 11] = [
@@ -3987,6 +4108,54 @@ fn split_c4_call(statement: &str) -> Result<(&str, &str), ParseError> {
     let open = statement.find('(').ok_or_else(|| ParseError::UnexpectedToken(format!("Invalid C4 statement: {}", statement)))?;
     if !statement.ends_with(')') { return Err(ParseError::UnexpectedToken(format!("C4 statements must close their argument list: {}", statement))); }
     Ok((statement[..open].trim(), &statement[open + 1..statement.len() - 1]))
+}
+
+/// A parsed ZenUML control-flow line: an opening frame or an `else` divider.
+enum ZenUmlControl {
+    Open(SequenceBlockKind, String),
+    Divider(String),
+}
+
+/// Parse `if (c) {`, `else {`, `else if (c) {`, `loop [label] {`, `for (c) {`,
+/// `foreach (c) {`, and `while (c) {` openers. `None` means the line is not a
+/// control statement; a control keyword without `{` is malformed.
+fn parse_zenuml_control(statement: &str) -> Result<Option<ZenUmlControl>, ParseError> {
+    let Some(body) = statement.strip_suffix('{').map(str::trim) else {
+        return Ok(None);
+    };
+    let lowered = body.to_ascii_lowercase();
+    let paren_label = |text: &str| {
+        let trimmed = text.trim();
+        let stripped = trimmed
+            .strip_prefix('(')
+            .and_then(|rest| rest.strip_suffix(')'))
+            .unwrap_or(trimmed);
+        sanitize_label_text(stripped)
+    };
+    if let Some(condition) = lowered.strip_prefix("else if").map(|_| &body["else if".len()..]) {
+        return Ok(Some(ZenUmlControl::Divider(paren_label(condition))));
+    }
+    match lowered.as_str() {
+        "else" => return Ok(Some(ZenUmlControl::Divider(String::new()))),
+        "loop" => return Ok(Some(ZenUmlControl::Open(SequenceBlockKind::Loop, "loop".to_string()))),
+        _ => {}
+    }
+    for keyword in ["if", "loop", "for", "foreach", "while"] {
+        if let Some(rest) = lowered.strip_prefix(keyword) {
+            let after = &body[keyword.len()..];
+            // The character after the keyword must be whitespace or `(`.
+            if !rest.starts_with(' ') && !rest.starts_with('(') && !rest.starts_with('\t') {
+                continue;
+            }
+            let (kind, label) = if keyword == "if" {
+                (SequenceBlockKind::Alt, paren_label(after))
+            } else {
+                (SequenceBlockKind::Loop, format!("{} {}", keyword, paren_label(after)))
+            };
+            return Ok(Some(ZenUmlControl::Open(kind, label)));
+        }
+    }
+    Ok(None)
 }
 
 fn parse_c4_arguments(input: &str) -> Result<Vec<String>, ParseError> {
@@ -4378,7 +4547,7 @@ fn parse_gantt_task(
     if let Some(duration) = parse_gantt_duration(&rest[0]) {
         return Ok(GanttTask {
             section: section.to_string(),
-            label: label.to_string(),
+            label: sanitize_label_text(label),
             id: id.unwrap_or_else(|| format!("gantt-task-{}", index + 1)),
             state,
             milestone: milestone || duration == 0.0,
@@ -4391,7 +4560,7 @@ fn parse_gantt_task(
         // Milestones may declare `0d` implicitly through the milestone tag.
         return Ok(GanttTask {
             section: section.to_string(),
-            label: label.to_string(),
+            label: sanitize_label_text(label),
             id: id.unwrap_or_else(|| format!("gantt-task-{}", index + 1)),
             state,
             milestone,
@@ -4410,7 +4579,7 @@ fn parse_gantt_task(
     }
     Ok(GanttTask {
         section: section.to_string(),
-        label: label.to_string(),
+        label: sanitize_label_text(label),
         id: id.unwrap_or_else(|| format!("gantt-task-{}", index + 1)),
         state,
         milestone,
@@ -4655,7 +4824,10 @@ fn is_quadrant_point_link(statement: &str) -> bool {
 
 fn parse_quadrant_point(statement: &str, class_defs: &std::collections::HashMap<String, QuadrantPointStyle>) -> Result<QuadrantPoint, ParseError> {
     let (label, value) = statement.split_once(':').ok_or_else(|| ParseError::UnexpectedToken(format!("Invalid quadrant point: {}", statement)))?;
-    let label = label.trim();
+    // Sanitize before the emptiness check so a label that is nothing but
+    // markup (`<br/>: [0.3, 0.6]`) is rejected here instead of slipping
+    // through as an invisible, empty-labelled point.
+    let label = sanitize_label_text(label);
     let mut value = value.trim();
     // `Point A:::class1: [0.9, 0.0]` — the first split consumed the first
     // colon, so the class reference appears as a leading `::name:` here.
@@ -4709,7 +4881,7 @@ fn parse_quadrant_point(statement: &str, class_defs: &std::collections::HashMap<
         if direct.stroke_width.is_some() { style.stroke_width = direct.stroke_width; }
     }
     Ok(QuadrantPoint {
-        label: label.to_string(),
+        label,
         x,
         y,
         radius: style.radius,
@@ -4819,7 +4991,7 @@ fn parse_treemap_entry(statement: &str) -> Result<(String, Option<f64>), ParseEr
     let label = label.strip_prefix('"').and_then(|value| value.strip_suffix('"'))
         .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| ParseError::UnexpectedToken(format!("Treemap labels must use double quotes: {}", statement)))?;
-    Ok((label.to_string(), value))
+    Ok((sanitize_label_text(label), value))
 }
 
 fn parse_radar_named_item(statement: &str, kind: &str) -> Result<(String, String), ParseError> {
@@ -4835,7 +5007,7 @@ fn parse_radar_named_item(statement: &str, kind: &str) -> Result<(String, String
     if !block_identifier(id) {
         return Err(ParseError::UnexpectedToken(format!("Radar {} ids must be identifiers: {}", kind, statement)));
     }
-    Ok((id.to_string(), label))
+    Ok((id.to_string(), sanitize_label_text(&label)))
 }
 
 fn parse_radar_bound(value: &str, name: &str) -> Result<f64, ParseError> {
@@ -4850,34 +5022,41 @@ fn wardley_name(value: &str) -> String {
 fn parse_packet_label(label: &str, statement: &str) -> Result<String, ParseError> {
     label.strip_prefix('"').and_then(|value| value.strip_suffix('"'))
         .filter(|value| !value.trim().is_empty())
-        .map(ToString::to_string)
+        .map(sanitize_label_text)
         .ok_or_else(|| ParseError::UnexpectedToken(format!("Packet labels must use non-empty double quotes: {}", statement)))
 }
 
 fn parse_venn_named(value: &str, kind: &str) -> Result<(String, String), ParseError> {
     let (id, label) = match value.trim().split_once('[') {
-        Some((id, label)) => (id.trim(), label.strip_suffix(']').and_then(|label| label.strip_prefix('"')).and_then(|label| label.strip_suffix('"')).ok_or_else(|| ParseError::UnexpectedToken(format!("Venn {} labels must use id[\"Label\"] syntax: {}", kind, value)))?),
-        None => (value.trim(), value.trim()),
+        Some((id, label)) => (id.trim().to_string(), sanitize_label_text(label.strip_suffix(']').and_then(|label| label.strip_prefix('"')).and_then(|label| label.strip_suffix('"')).ok_or_else(|| ParseError::UnexpectedToken(format!("Venn {} labels must use id[\"Label\"] syntax: {}", kind, value)))?)),
+        // A bare name such as `set A<br/>B` has no explicit id: derive it from
+        // the first line of the sanitized label so the name shown on the chart
+        // and the name `union` references agree.
+        None => {
+            let label = sanitize_label_text(value);
+            let id = label.split('\n').next().unwrap_or_default().trim().to_string();
+            (id, label)
+        }
     };
     if id.is_empty() || label.trim().is_empty() { return Err(ParseError::UnexpectedToken(format!("Venn {} values cannot be empty: {}", kind, value))); }
-    Ok((id.to_string(), label.to_string()))
+    Ok((id, label))
 }
 
 fn parse_swimlane_lane(value: &str) -> Result<(String, String), ParseError> {
     let value = value.trim();
     let (id, label) = match value.split_once('[') { Some((id, label)) => (id.trim(), label.strip_suffix(']').map(str::trim).filter(|label| !label.is_empty()).ok_or_else(|| ParseError::UnexpectedToken(format!("Swimlane labels require id[Label] syntax: {}", value)))?), None => (value, value) };
     if !block_identifier(id) { return Err(ParseError::UnexpectedToken(format!("Swimlane identifiers must be valid: {}", value))); }
-    Ok((id.to_string(), label.trim_matches('"').to_string()))
+    Ok((id.to_string(), sanitize_label_text(label.trim_matches('"'))))
 }
 fn parse_swimlane_node(value: &str) -> Result<(String, String), ParseError> {
     let (id, label) = value.split_once('[').ok_or_else(|| ParseError::UnexpectedToken(format!("Swimlane nodes require id[Label] syntax: {}", value)))?;
     let label = label.strip_suffix(']').map(str::trim).filter(|label| !label.is_empty()).ok_or_else(|| ParseError::UnexpectedToken(format!("Swimlane nodes require a non-empty label: {}", value)))?;
     if !block_identifier(id.trim()) { return Err(ParseError::UnexpectedToken(format!("Swimlane node identifiers must be valid: {}", value))); }
-    Ok((id.trim().to_string(), label.trim_matches('"').to_string()))
+    Ok((id.trim().to_string(), sanitize_label_text(label.trim_matches('"'))))
 }
 fn parse_swimlane_edge(value: &str) -> Result<Edge, ParseError> {
     let (from, rest) = value.split_once("-->").ok_or_else(|| ParseError::UnexpectedToken(format!("Swimlane edges require -->: {}", value)))?;
-    let (label, to) = match rest.trim().strip_prefix('|') { Some(rest) => { let (label, to) = rest.split_once('|').ok_or_else(|| ParseError::UnexpectedToken(format!("Swimlane edge labels require |label| syntax: {}", value)))?; (Some(label.trim().to_string()).filter(|label| !label.is_empty()), to.trim()) }, None => (None, rest.trim()) };
+    let (label, to) = match rest.trim().strip_prefix('|') { Some(rest) => { let (label, to) = rest.split_once('|').ok_or_else(|| ParseError::UnexpectedToken(format!("Swimlane edge labels require |label| syntax: {}", value)))?; (Some(sanitize_label_text(label.trim())).filter(|label| !label.is_empty()), to.trim()) }, None => (None, rest.trim()) };
     if !block_identifier(from.trim()) || !block_identifier(to) { return Err(ParseError::UnexpectedToken(format!("Swimlane edge nodes must be identifiers: {}", value))); }
     Ok(Edge { from: from.trim().to_string(), to: to.to_string(), style: EdgeStyle::Arrow, label, min_length: 1, start_marker: None, end_marker: None })
 }
@@ -4902,7 +5081,7 @@ fn parse_block_cell(value: &str) -> Result<(String, String, usize, bool), ParseE
     if !block_identifier(id) || label.is_empty() {
         return Err(ParseError::UnexpectedToken(format!("Block ids must be identifiers and labels non-empty: {}", value)));
     }
-    Ok((id.to_string(), label.to_string(), span, false))
+    Ok((id.to_string(), sanitize_label_text(label), span, false))
 }
 
 fn parse_block_relationship(statement: &str) -> Result<BlockRelationship, ParseError> {
@@ -4977,14 +5156,14 @@ fn parse_kanban_item(statement: &str, prefix: &str, index: usize) -> Result<(Str
         if label.trim().is_empty() {
             return Err(ParseError::UnexpectedToken(format!("Kanban labels cannot be empty: {}", statement)));
         }
-        return Ok((format!("{}-{}", prefix, index), label.trim().to_string()));
+        return Ok((format!("{}-{}", prefix, index), sanitize_label_text(label.trim())));
     }
     if let Some((id, label)) = statement.split_once('[') {
         let label = label.strip_suffix(']').ok_or_else(|| ParseError::UnexpectedToken(format!("Kanban labels require id[Label] syntax: {}", statement)))?;
         if !kanban_identifier(id) || label.trim().is_empty() {
             return Err(ParseError::UnexpectedToken(format!("Kanban ids must be identifiers and labels non-empty: {}", statement)));
         }
-        return Ok((id.to_string(), label.trim().to_string()));
+        return Ok((id.to_string(), sanitize_label_text(label.trim())));
     }
     if statement.trim().is_empty() {
         return Err(ParseError::UnexpectedToken("Kanban labels cannot be empty.".to_string()));

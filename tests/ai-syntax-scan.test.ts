@@ -54,14 +54,35 @@ const REPORT_PATH = resolve(process.cwd(), 'docs/ai-syntax-scan.md');
  * timeline, mindmap, treeview, requirement, gitgraph, c4, zenuml) now convert
  * `<br/>` into a real line break, so their probes moved from `literal-markup`
  * to `renders`: LITERAL_MARKUP_CEILING 28 -> 16 and RENDERS_FLOOR 207 -> 219
- * (12 flipped). `throws`/`silent-drop` are unchanged. The remaining 16 gaps are
- * the layout-dependent batches (2/3/4); the full fix drives
- * LITERAL_MARKUP_CEILING to 0.
+ * (12 flipped). `throws`/`silent-drop` are unchanged.
+ *
+ * Closed out by the batch-2/3/4 round: the remaining 16 families (swimlanes,
+ * gantt, pie, quadrant, sankey, xychart, block, packet, kanban, radar,
+ * event-modeling, treemap, venn, ishikawa, wardley, cynefin) now sanitize
+ * their labels in the parser and split the resulting line breaks into tspans
+ * in the renderer, so every BRPROBE probe renders: RENDERS_FLOOR 219 -> 235,
+ * LITERAL_MARKUP_CEILING 16 -> 0.
+ *
+ * Adjusted for the self-review fixes: a quadrant point whose label is nothing
+ * but markup (`sec-quadrant-html-point`) is now rejected at parse time
+ * instead of rendering an invisible empty point — THROWS_CEILING 19 -> 20,
+ * with the expectation documented in the corpus.
+ *
+ * Notes round: class notes render as dashed-linked boxes (the last
+ * silent-drop) and sequence notes wrap on explicit `<br/>` breaks, plus a
+ * br-sequence-note probe — corpus 266 -> 267, RENDERS_FLOOR 234 -> 236,
+ * SILENT_DROP_CEILING 1 -> 0.
+ *
+ * ZenUML round: `if` / `else` / `loop` / `for` / `while` control blocks
+ * (including one-line `} else {` closers) lower onto the sequence layout as
+ * frames, so zenuml renders as the sequence dialect it is. The if-block probe
+ * flipped throws -> renders and an if/else/loop probe joined: corpus 267 ->
+ * 268, RENDERS_FLOOR 236 -> 238, THROWS_CEILING 20 -> 19.
  */
-const RENDERS_FLOOR = 219;
+const RENDERS_FLOOR = 238;
 const THROWS_CEILING = 19;
-const SILENT_DROP_CEILING = 1;
-const LITERAL_MARKUP_CEILING = 16;
+const SILENT_DROP_CEILING = 0;
+const LITERAL_MARKUP_CEILING = 0;
 
 const packageVersion = JSON.parse(
   readFileSync(resolve(process.cwd(), 'package.json'), 'utf8'),

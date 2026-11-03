@@ -17,6 +17,57 @@ pub fn compute_layout(ast: &DiagramAst, config: &LayoutConfig) -> LayoutResult {
         DiagramAst::Sequence(sequence) => sequence::layout(sequence, config),
         DiagramAst::Class(class) => {
             let class_ast_styles = &class.styles;
+            // Notes become note-box nodes dashed-linked to their target
+            // class (floating notes attach to the first declared class).
+            let note_nodes: Vec<xmermaid_parser::ast::Node> = class
+                .notes
+                .iter()
+                .enumerate()
+                .filter_map(|(index, note)| {
+                    let target = note
+                        .target
+                        .clone()
+                        .or_else(|| class.classes.first().map(|first| first.id.clone()))?;
+                    if !class.classes.iter().any(|class| class.id == target) {
+                        return None;
+                    }
+                    Some(xmermaid_parser::ast::Node {
+                        id: format!("class-note-{index}"),
+                        label: Some(note.text.clone()),
+                        shape: xmermaid_parser::ast::NodeShape::Rect,
+                        classes: vec![],
+                        styles: vec![],
+                        style: Some(xmermaid_parser::ast::NodeStyle {
+                            fill: Some("#fff3bf".to_string()),
+                            stroke: Some("#e6d47a".to_string()),
+                            ..xmermaid_parser::ast::NodeStyle::default()
+                        }),
+                    })
+                })
+                .collect();
+            let note_edges: Vec<xmermaid_parser::ast::Edge> = class
+                .notes
+                .iter()
+                .enumerate()
+                .filter_map(|(index, note)| {
+                    let target = note
+                        .target
+                        .clone()
+                        .or_else(|| class.classes.first().map(|first| first.id.clone()))?;
+                    if !class.classes.iter().any(|class| class.id == target) {
+                        return None;
+                    }
+                    Some(xmermaid_parser::ast::Edge {
+                        from: format!("class-note-{index}"),
+                        to: target,
+                        style: xmermaid_parser::ast::EdgeStyle::Dotted,
+                        label: None,
+                        min_length: 1,
+                        start_marker: None,
+                        end_marker: None,
+                    })
+                })
+                .collect();
             let flowchart_ast = xmermaid_parser::ast::FlowchartAst {
                 direction: class.direction.clone(),
                 nodes: class.classes.iter().map(|class| {
@@ -34,7 +85,7 @@ pub fn compute_layout(ast: &DiagramAst, config: &LayoutConfig) -> LayoutResult {
                         id: class.id.clone(), label: Some(label_lines.join("\n")), shape: xmermaid_parser::ast::NodeShape::Rect,
                         classes: vec![], styles: vec![], style,
                     }
-                }).collect(),
+                }).chain(note_nodes).collect(),
                 edges: class.relations.iter().map(|relation| {
                     let (style, start_marker, end_marker) = match relation.kind {
                         xmermaid_parser::ast::ClassRelationKind::Inheritance => (
@@ -74,7 +125,7 @@ pub fn compute_layout(ast: &DiagramAst, config: &LayoutConfig) -> LayoutResult {
                         from: relation.from.clone(), to: relation.to.clone(), style,
                         label, min_length: 1, start_marker, end_marker,
                     }
-                }).collect(),
+                }).chain(note_edges).collect(),
                 subgraphs: class
                     .namespaces
                     .iter()
@@ -391,42 +442,48 @@ pub fn compute_layout(ast: &DiagramAst, config: &LayoutConfig) -> LayoutResult {
             flowchart::layout(&ast, &cfg)
         }
         DiagramAst::ZenUml(zenuml) => {
-            let ast = xmermaid_parser::ast::FlowchartAst {
-                direction: xmermaid_parser::ast::FlowDirection::LR,
-                nodes: zenuml
+            // ZenUML is a sequence dialect: lower onto the sequence layout so
+            // `if` / `else` / `loop` frames render like sequence control
+            // blocks. `call` messages stay solid, `return` messages go dashed.
+            let events = if zenuml.events.is_empty() {
+                (0..zenuml.messages.len())
+                    .map(|index| xmermaid_parser::ast::SequenceEvent::Message { message_index: index })
+                    .collect()
+            } else {
+                zenuml.events.clone()
+            };
+            let ast = xmermaid_parser::ast::SequenceAst {
+                participants: zenuml
                     .participants
                     .iter()
-                    .map(|id| xmermaid_parser::ast::Node {
+                    .map(|id| xmermaid_parser::ast::SequenceParticipant {
                         id: id.clone(),
-                        label: Some(id.clone()),
-                        shape: xmermaid_parser::ast::NodeShape::Rect,
-                        classes: vec![],
-                        styles: vec![],
-                        style: None,
+                        label: id.clone(),
+                        kind: xmermaid_parser::ast::SequenceParticipantKind::Participant,
                     })
                     .collect(),
-                edges: zenuml
+                messages: zenuml
                     .messages
                     .iter()
-                    .map(|message| xmermaid_parser::ast::Edge {
+                    .map(|message| xmermaid_parser::ast::SequenceMessage {
                         from: message.from.clone(),
                         to: message.to.clone(),
-                        style: if message.kind == "return" {
-                            xmermaid_parser::ast::EdgeStyle::Dotted
+                        label: message.label.clone(),
+                        line_style: if message.kind == "return" {
+                            xmermaid_parser::ast::SequenceMessageLineStyle::Dashed
                         } else {
-                            xmermaid_parser::ast::EdgeStyle::Arrow
+                            xmermaid_parser::ast::SequenceMessageLineStyle::Solid
                         },
-                        label: Some(message.label.clone()),
-                        min_length: 1,
-                        start_marker: None,
-                        end_marker: None,
+                        end_marker: xmermaid_parser::ast::SequenceMessageEnd::Arrow,
+                        activate_target: false,
+                        deactivate_source: false,
+                        bidirectional: false,
                     })
                     .collect(),
-                subgraphs: vec![], link_styles: Vec::new(),
+                events,
+                boxes: Vec::new(),
             };
-            let mut cfg = config.clone();
-            cfg.direction = crate::types::FlowDirection::LR;
-            flowchart::layout(&ast, &cfg)
+            sequence::layout(&ast, config)
         }
     }
 }

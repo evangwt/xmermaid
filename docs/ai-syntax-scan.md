@@ -1,8 +1,8 @@
 # AI-emitted Mermaid syntax — renderer gap scan
 
-- Generated: 2026-10-06T12:57:26.025Z
-- Renderer: `@evangwt/xmermaid@0.4.2` (Mermaid compatibility target 11.16.0)
-- Corpus: 266 probes across 30/30 documented families
+- Generated: 2026-10-26T17:00:13.702Z
+- Renderer: `@evangwt/xmermaid@0.4.3` (Mermaid compatibility target 11.16.0)
+- Corpus: 268 probes across 30/30 documented families
 - Reproduce: `npx vitest run tests/ai-syntax-scan.test.ts`
 
 Result vocabulary: `renders` (clean), `throws` (rejected, message captured),
@@ -15,47 +15,47 @@ rendered executable content — must stay at zero).
 
 | Verdict | Count |
 | --- | ---: |
-| renders | 219 |
-| literal-markup | 16 |
-| silent-drop | 1 |
+| renders | 238 |
+| literal-markup | 0 |
+| silent-drop | 0 |
 | security-blocked | 11 |
 | throws | 19 |
 | security-leak | 0 |
-| **total** | **266** |
+| **total** | **268** |
 
 ## Coverage by family
 
 | Family | Probes | renders | non-renders |
 | --- | ---: | ---: | ---: |
 | flowchart | 76 | 60 | 16 |
-| swimlanes | 4 | 3 | 1 |
-| sequence | 22 | 22 | 0 |
-| class | 16 | 15 | 1 |
+| swimlanes | 4 | 4 | 0 |
+| sequence | 23 | 23 | 0 |
+| class | 16 | 16 | 0 |
 | state | 11 | 11 | 0 |
 | er | 5 | 5 | 0 |
 | user-journey | 4 | 4 | 0 |
-| gantt | 9 | 8 | 1 |
-| pie | 6 | 5 | 1 |
+| gantt | 9 | 9 | 0 |
+| pie | 6 | 6 | 0 |
 | quadrant | 9 | 6 | 3 |
 | requirement | 4 | 4 | 0 |
 | gitgraph | 5 | 5 | 0 |
 | c4 | 5 | 5 | 0 |
 | mindmap | 9 | 7 | 2 |
 | timeline | 5 | 5 | 0 |
-| zenuml | 6 | 5 | 1 |
-| sankey | 6 | 2 | 4 |
-| xychart | 6 | 5 | 1 |
-| block | 6 | 4 | 2 |
-| packet | 5 | 4 | 1 |
-| kanban | 8 | 5 | 3 |
+| zenuml | 7 | 7 | 0 |
+| sankey | 6 | 3 | 3 |
+| xychart | 6 | 6 | 0 |
+| block | 6 | 5 | 1 |
+| packet | 5 | 5 | 0 |
+| kanban | 8 | 6 | 2 |
 | architecture | 5 | 4 | 1 |
-| radar | 4 | 3 | 1 |
-| event-modeling | 4 | 3 | 1 |
-| treemap | 6 | 5 | 1 |
-| venn | 5 | 3 | 2 |
-| ishikawa | 3 | 2 | 1 |
-| wardley | 4 | 2 | 2 |
-| cynefin | 5 | 4 | 1 |
+| radar | 4 | 4 | 0 |
+| event-modeling | 4 | 4 | 0 |
+| treemap | 6 | 6 | 0 |
+| venn | 5 | 4 | 1 |
+| ishikawa | 3 | 3 | 0 |
+| wardley | 4 | 3 | 1 |
+| cynefin | 5 | 5 | 0 |
 | treeview | 3 | 3 | 0 |
 
 ## Gaps — every non-`renders` probe
@@ -64,8 +64,6 @@ rendered executable content — must stay at zero).
 | --- | --- | --- | --- |
 | flowchart | fence naming another language (```js) | throws | UNSUPPORTED_DIAGRAM: Unknown diagram type is not supported yet. |
 | flowchart | unterminated node label | throws | RENDER_ERROR: Flowchart labels cannot be unterminated; add the matching closing delimiter. |
-| class | note for A "..." (documented skip) | silent-drop | missing text: hello |
-| zenuml | if block (documented unsupported) | throws | RENDER_ERROR: ZenUML blocks, async messages, and advanced control syntax are not supported yet. |
 | sankey | cyclic flow (documented unsupported) | throws | RENDER_ERROR: Sankey diagrams cannot contain cycles. |
 | sankey | config block (documented unsupported) | throws | RENDER_ERROR: Sankey configuration directives are not supported yet. |
 | sankey | non-numeric weight | throws | RENDER_ERROR: Sankey values must be finite positive numbers. |
@@ -85,6 +83,7 @@ rendered executable content — must stay at zero).
 | flowchart | javascript: split across newline | security-blocked | diagnostics=security_blocked_url |
 | flowchart | javascript: split by tab | security-blocked | diagnostics=security_blocked_url |
 | flowchart | click A href "javascript:" | security-blocked | diagnostics=security_blocked_click,security_blocked_url |
+| quadrant | <svg onload> in quadrant point label | throws | PARSE_ERROR: Parse error: Unexpected token: Invalid quadrant point: <svg onload=alert(1)>: [0.3, 0.6] |
 | mindmap | <img onerror> in mindmap node | throws | PARSE_ERROR: Parse error: Unexpected token: Unbalanced or unsupported mindmap shape delimiters: <img src=x onerror=alert(1)> |
 | venn | <script> in venn set name | throws | PARSE_ERROR: Parse error: Empty input |
 | kanban | <img onerror> as a kanban column id | throws | RENDER_ERROR: Kanban task metadata, ticket configuration, YAML, custom styles, and advanced syntax are not supported yet. |
@@ -93,22 +92,6 @@ rendered executable content — must stay at zero).
 | mindmap | <img onerror> as an inline mindmap icon name | throws | PARSE_ERROR: Parse error: Unexpected token: Unbalanced or unsupported mindmap shape delimiters: >) Docs |
 | flowchart | javascript: URL behind a stripped UTF-8 BOM | security-blocked | diagnostics=security_blocked_url |
 | flowchart | javascript: URL inside a ```mermaid fence | security-blocked | diagnostics=security_blocked_url |
-| swimlanes | <br/> line break inside a lane node label | literal-markup | literal markup in visible text: <br (near "You Them Report<br/>BRPROBE Fix") |
-| gantt | <br/> line break inside a task name | literal-markup | literal markup in visible text: <br (near "S · Task<br/>BRPROBE") |
-| pie | <br/> line break inside a slice label | literal-markup | literal markup in visible text: <br (near "a<br/>BRPROBE 1 b 2") |
-| quadrant | <br/> line break inside a point label | literal-markup | literal markup in visible text: <br (near "A<br/>BRPROBE") |
-| sankey | <br/> line break inside a node name | literal-markup | literal markup in visible text: <br (near "A<br/>BRPROBE B") |
-| xychart | <br/> line break inside the title | literal-markup | literal markup in visible text: <br (near "T<br/>BRPROBE 10 0 a") |
-| block | <br/> line break inside a block label | literal-markup | literal markup in visible text: <br (near "Label<br/>BRPROBE B") |
-| packet | <br/> line break inside a field label | literal-markup | literal markup in visible text: <br (near "A<br/>BRPROBE") |
-| kanban | <br/> line break inside a task label | literal-markup | literal markup in visible text: <br (near "A Task<br/>BRPROBE") |
-| radar | <br/> line break inside an axis label | literal-markup | literal markup in visible text: <br (near "A<br/>BRPROBE B C") |
-| event-modeling | <br/> line break inside a frame entity | literal-markup | literal markup in visible text: <br (near "el Events 01 · A<br/>BRPROBE") |
-| treemap | <br/> line break inside a leaf label | literal-markup | literal markup in visible text: <br (near "Root Child<br/>BRPROBE · 10") |
-| venn | <br/> line break inside a set name | literal-markup | literal markup in visible text: <br (near "A<br/>BRPROBE B") |
-| ishikawa | <br/> line break inside the effect label | literal-markup | literal markup in visible text: <br (near "ory Cause Effect<br/>BRPROBE") |
-| wardley | <br/> line break inside the map title | literal-markup | literal markup in visible text: <br (near "Commodity A Map<br/>BRPROBE") |
-| cynefin | <br/> line break inside a quoted item | literal-markup | literal markup in visible text: <br (near "otic Confusion a<br/>BRPROBE") |
 
 ## Security — injection probes
 
@@ -148,7 +131,7 @@ also scanned for unescaped executable tags.
 | class | <script> in class member | renders | — |
 | pie | <img onerror> in pie slice label | renders | — |
 | gantt | <script> in gantt task name | renders | — |
-| quadrant | <svg onload> in quadrant point label | renders | — |
+| quadrant | <svg onload> in quadrant point label | throws | blocked (PARSE_ERROR) |
 | xychart | <script> in xychart title | renders | — |
 | mindmap | <img onerror> in mindmap node | throws | blocked (PARSE_ERROR) |
 | timeline | <script> in timeline event | renders | — |
@@ -181,7 +164,9 @@ also scanned for unescaped executable tags.
 
 ## Expectation surprises
 
-_Every documented expectation matched the observed verdict._
+| Family | Variant | expected | observed |
+| --- | --- | --- | --- |
+| class | note for A "..." | silent-drop | renders |
 
 ## Full results
 
@@ -258,7 +243,7 @@ _Every documented expectation matched the observed verdict._
 | class-interface-annotation | class | family-specific | <<interface>> annotation on its own line before the name | renders | texts=2 |
 | class-interface-in-block | class | family-specific | <<interface>> annotation inside a member block | renders | texts=1 |
 | class-interface-postfix | class | family-specific | <<interface>> annotation postfix after the name | renders | texts=2 |
-| class-note | class | family-specific | note for A "..." (documented skip) | silent-drop | missing text: hello |
+| class-note | class | family-specific | note for A "..." | renders | texts=3 |
 | class-direction | class | family-specific | direction TB directive | renders | texts=2 |
 | class-namespace | class | family-specific | namespace container | renders | texts=3 |
 | class-generic | class | family-specific | generic type (Box~T~) | renders | texts=3 |
@@ -281,7 +266,7 @@ _Every documented expectation matched the observed verdict._
 | journey-basic | user-journey | family-specific | sectioned scored task | renders | texts=1 |
 | journey-emoji | user-journey | labels | emoji in task label | renders | texts=1 |
 | journey-chinese | user-journey | labels | Chinese task and actor | renders | texts=1 |
-| gantt-basic | gantt | family-specific | dated task with done state | renders | texts=1 |
+| gantt-basic | gantt | family-specific | dated task with done state | renders | texts=2 |
 | gantt-dateformat | gantt | family-specific | dateFormat YYYY-MM-DD | renders | texts=1 |
 | gantt-axisformat | gantt | family-specific | axisFormat directive | renders | texts=1 |
 | gantt-excludes | gantt | family-specific | excludes weekends | renders | texts=1 |
@@ -319,7 +304,8 @@ _Every documented expectation matched the observed verdict._
 | zenuml-call | zenuml | family-specific | labeled direct call | renders | texts=3 |
 | zenuml-return | zenuml | family-specific | call and return | renders | texts=4 |
 | zenuml-participant | zenuml | family-specific | participant declaration | renders | texts=3 |
-| zenuml-if-block | zenuml | family-specific | if block (documented unsupported) | throws | RENDER_ERROR: ZenUML blocks, async messages, and advanced control syntax are not supported yet. |
+| zenuml-if-block | zenuml | family-specific | if block | renders | texts=4 |
+| zenuml-if-else-loop | zenuml | family-specific | if/else with one-line closers and a labeled loop | renders | texts=9 |
 | sankey-basic | sankey | family-specific | three-column CSV records | renders | texts=3 |
 | sankey-quoted-fields | sankey | family-specific | quoted CSV fields with spaces | renders | texts=2 |
 | sankey-cycle | sankey | family-specific | cyclic flow (documented unsupported) | throws | RENDER_ERROR: Sankey diagrams cannot contain cycles. |
@@ -395,7 +381,7 @@ _Every documented expectation matched the observed verdict._
 | sec-class-html-member | class | security | <script> in class member | renders | neutralized (no executable content in output) |
 | sec-pie-html-label | pie | security | <img onerror> in pie slice label | renders | neutralized (no executable content in output) |
 | sec-gantt-html-task | gantt | security | <script> in gantt task name | renders | neutralized (no executable content in output) |
-| sec-quadrant-html-point | quadrant | security | <svg onload> in quadrant point label | renders | neutralized (no executable content in output) |
+| sec-quadrant-html-point | quadrant | security | <svg onload> in quadrant point label | throws | PARSE_ERROR: Parse error: Unexpected token: Invalid quadrant point: <svg onload=alert(1)>: [0.3, 0.6] |
 | sec-xychart-html-title | xychart | security | <script> in xychart title | renders | neutralized (no executable content in output) |
 | sec-mindmap-html-node | mindmap | security | <img onerror> in mindmap node | throws | PARSE_ERROR: Parse error: Unexpected token: Unbalanced or unsupported mindmap shape delimiters: <img src=x onerror=alert(1)> |
 | sec-timeline-html-event | timeline | security | <script> in timeline event | renders | neutralized (no executable content in output) |
@@ -424,34 +410,35 @@ _Every documented expectation matched the observed verdict._
 | sec-fence-trailing-payload | flowchart | security | <script> placed after the closing fence | renders | neutralized (no executable content in output) |
 | sec-fence-unclosed-payload | flowchart | security | <svg onload> in a truncated (unclosed) fence | renders | neutralized (no executable content in output) |
 | br-flowchart | flowchart | labels | <br/> line break inside a node label (positive control) | renders | texts=2 |
-| br-swimlanes | swimlanes | labels | <br/> line break inside a lane node label | literal-markup | literal markup in visible text: <br (near "You Them Report<br/>BRPROBE Fix") |
+| br-swimlanes | swimlanes | labels | <br/> line break inside a lane node label | renders | texts=4 |
 | br-sequence | sequence | labels | <br/> line break inside a message (positive control) | renders | texts=3 |
+| br-sequence-note | sequence | labels | <br/> line break inside a note | renders | texts=4 |
 | br-class | class | labels | <br/> line break inside a relation label | renders | texts=3 |
 | br-state | state | labels | <br/> line break inside a state alias description | renders | texts=2 |
 | br-er | er | labels | <br/> line break inside a relationship label | renders | texts=3 |
 | br-user-journey | user-journey | labels | <br/> line break inside a task label | renders | texts=1 |
-| br-gantt | gantt | labels | <br/> line break inside a task name | literal-markup | literal markup in visible text: <br (near "S · Task<br/>BRPROBE") |
-| br-pie | pie | labels | <br/> line break inside a slice label | literal-markup | literal markup in visible text: <br (near "a<br/>BRPROBE 1 b 2") |
-| br-quadrant | quadrant | labels | <br/> line break inside a point label | literal-markup | literal markup in visible text: <br (near "A<br/>BRPROBE") |
+| br-gantt | gantt | labels | <br/> line break inside a task name | renders | texts=1 |
+| br-pie | pie | labels | <br/> line break inside a slice label | renders | texts=2 |
+| br-quadrant | quadrant | labels | <br/> line break inside a point label | renders | texts=1 |
 | br-requirement | requirement | labels | <br/> line break inside a requirement text | renders | texts=1 |
 | br-gitgraph | gitgraph | labels | <br/> line break inside a commit id | renders | texts=1 |
 | br-c4 | c4 | labels | <br/> line break inside a C4 element label | renders | texts=3 |
 | br-mindmap | mindmap | labels | <br/> line break inside a node label | renders | texts=2 |
 | br-timeline | timeline | labels | <br/> line break inside an event | renders | texts=1 |
 | br-zenuml | zenuml | labels | <br/> line break inside a message | renders | texts=3 |
-| br-sankey | sankey | labels | <br/> line break inside a node name | literal-markup | literal markup in visible text: <br (near "A<br/>BRPROBE B") |
-| br-xychart | xychart | labels | <br/> line break inside the title | literal-markup | literal markup in visible text: <br (near "T<br/>BRPROBE 10 0 a") |
-| br-block | block | labels | <br/> line break inside a block label | literal-markup | literal markup in visible text: <br (near "Label<br/>BRPROBE B") |
-| br-packet | packet | labels | <br/> line break inside a field label | literal-markup | literal markup in visible text: <br (near "A<br/>BRPROBE") |
-| br-kanban | kanban | labels | <br/> line break inside a task label | literal-markup | literal markup in visible text: <br (near "A Task<br/>BRPROBE") |
+| br-sankey | sankey | labels | <br/> line break inside a node name | renders | texts=2 |
+| br-xychart | xychart | labels | <br/> line break inside the title | renders | texts=5 |
+| br-block | block | labels | <br/> line break inside a block label | renders | texts=2 |
+| br-packet | packet | labels | <br/> line break inside a field label | renders | texts=1 |
+| br-kanban | kanban | labels | <br/> line break inside a task label | renders | texts=2 |
 | br-architecture | architecture | labels | <br/> line break inside a service label | renders | texts=2 |
-| br-radar | radar | labels | <br/> line break inside an axis label | literal-markup | literal markup in visible text: <br (near "A<br/>BRPROBE B C") |
-| br-event-modeling | event-modeling | labels | <br/> line break inside a frame entity | literal-markup | literal markup in visible text: <br (near "el Events 01 · A<br/>BRPROBE") |
-| br-treemap | treemap | labels | <br/> line break inside a leaf label | literal-markup | literal markup in visible text: <br (near "Root Child<br/>BRPROBE · 10") |
-| br-venn | venn | labels | <br/> line break inside a set name | literal-markup | literal markup in visible text: <br (near "A<br/>BRPROBE B") |
-| br-ishikawa | ishikawa | labels | <br/> line break inside the effect label | literal-markup | literal markup in visible text: <br (near "ory Cause Effect<br/>BRPROBE") |
-| br-wardley | wardley | labels | <br/> line break inside the map title | literal-markup | literal markup in visible text: <br (near "Commodity A Map<br/>BRPROBE") |
-| br-cynefin | cynefin | labels | <br/> line break inside a quoted item | literal-markup | literal markup in visible text: <br (near "otic Confusion a<br/>BRPROBE") |
+| br-radar | radar | labels | <br/> line break inside an axis label | renders | texts=3 |
+| br-event-modeling | event-modeling | labels | <br/> line break inside a frame entity | renders | texts=4 |
+| br-treemap | treemap | labels | <br/> line break inside a leaf label | renders | texts=2 |
+| br-venn | venn | labels | <br/> line break inside a set name | renders | texts=2 |
+| br-ishikawa | ishikawa | labels | <br/> line break inside the effect label | renders | texts=3 |
+| br-wardley | wardley | labels | <br/> line break inside the map title | renders | texts=6 |
+| br-cynefin | cynefin | labels | <br/> line break inside a quoted item | renders | texts=6 |
 | br-treeview | treeview | labels | <br/> line break inside a node label | renders | texts=2 |
 
 _Diagnostic only — the renderer source was not modified by this scan._

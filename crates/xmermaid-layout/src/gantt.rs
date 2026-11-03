@@ -29,11 +29,15 @@ pub fn layout(gantt: &GanttAst, config: &LayoutConfig) -> LayoutResult {
         .fold(f64::INFINITY, f64::min);
     let first_day = if first_day.is_finite() { first_day } else { 0.0 };
 
-    let title_offset = if gantt.title.is_empty() { 0.0 } else { TITLE_HEIGHT };
+    // A multi-line title (from a sanitized `<br/>`) needs one band per line;
+    // single-line titles keep the historical fixed height.
+    let title_lines = if gantt.title.is_empty() { 0 } else { gantt.title.split('\n').count().max(1) };
+    let title_offset = title_lines as f64 * TITLE_HEIGHT;
     let mut width: f64 = config.padding * 2.0;
     let nodes = gantt.tasks.iter().enumerate().map(|(index, task)| {
         let label = if task.section.is_empty() { task.label.clone() } else { format!("{} · {}", task.section, task.label) };
-        let (label_width, _) = label_size(&[label.clone()], 14.0, 18.0, 28.0, 20.0);
+        let label_lines: Vec<String> = label.split('\n').map(ToString::to_string).collect();
+        let (label_width, _) = label_size(&label_lines, 14.0, 18.0, 28.0, 20.0);
         let length = task_length_days(gantt, task);
         let task_width = if task.milestone {
             TASK_HEIGHT
@@ -56,12 +60,14 @@ pub fn layout(gantt: &GanttAst, config: &LayoutConfig) -> LayoutResult {
             bounds: Bounds::from_center(Point { x, y }, task_width, TASK_HEIGHT),
             shape,
             label: label.clone(),
-            label_lines: vec![label],
+            label_lines,
             style,
         }
     }).collect();
 
-    LayoutResult { pie_show_data: false, pie_title: None, subgraph_boxes: Vec::new(),
+    // The renderer draws `pie_title` as the generic chart title for non-pie
+    // layouts; gantt is the family that uses it today.
+    LayoutResult { pie_show_data: false, pie_title: if gantt.title.is_empty() { None } else { Some(gantt.title.clone()) }, subgraph_boxes: Vec::new(),
         nodes,
         edges: vec![],
         dimensions: Dimensions {

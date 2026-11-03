@@ -29,7 +29,7 @@
 
 | 模型写出 | xmermaid 处理 |
 | --- | --- |
-| `A["line one<br/>line two"]` | 双行标签,真实换行 |
+| `A["line one<br/>line two"]` | 双行标签,真实换行 —— 适用于全部图族:从 flowchart 节点到 gantt 任务名、pie 扇区、kanban 卡片、地图标题 |
 | `B["\`**bold** plan\`"]` | Markdown 字符串 → 纯文本 |
 | `C e1@--> D` | 边正常渲染,ID 丢弃 |
 | `E -- "quoted label" --> F` | 引号按文本保留 |
@@ -175,9 +175,10 @@ await renderer.renderToSVGElement(source, { theme });
 
 **时序 · 类 · 状态 · ER：**
 
-- `sequenceDiagram` —— 全部 Mermaid 箭头（`->>` `-->>` `->` `-->` `-x` `--x` `-)` `--)` 与双向 `<<->>` / `<->`）、参与者、create/destroy、box 分组、autonumber、激活、备注、着色框、嵌套控制块；多行备注暂不支持
-- `classDiagram` —— 完整关系语法、成员块、namespace、`direction`、`classDef` / `cssClass` 样式；`click` 降级为警告，`note` 接受并跳过
+- `sequenceDiagram` —— 全部 Mermaid 箭头（`->>` `-->>` `->` `-->` `-x` `--x` `-)` `--)` 与双向 `<<->>` / `<->`）、参与者、create/destroy、box 分组、autonumber、激活、备注（含多行）、着色框、嵌套控制块
+- `classDiagram` —— 完整关系语法、成员块、namespace、`direction`、`classDef` / `cssClass` 样式、以虚线连接便签盒渲染的 note；`click` 降级为警告
 - `stateDiagram` —— choice/fork/join 伪状态、备注、复合状态（扁平化并警告）
+- `zenuml` —— 调用、返回、participant/actor 声明，以及以 sequence 风格帧渲染的 `if` / `else` / `loop` / `for` / `while` 控制块
 - `erDiagram` —— 完整鸦脚基数语法，属性块带 PK/FK/UK 标记
 
 **甘特 · 饼图 · 旅程：** 完全支持 —— 日期、时长、里程碑、工作日 `excludes`；扇区、标题、`showData`；任务、评分、分区。

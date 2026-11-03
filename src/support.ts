@@ -124,7 +124,7 @@ const SUPPORT_MATRIX: SupportMatrix = {
         { id: 'flowchart.class', label: 'class assignments to declared nodes', status: 'supported' },
         { id: 'flowchart.style', label: 'inline style statements with safe hexadecimal fill, stroke, and color values, plus accepted-and-ignored cosmetic properties', status: 'supported' },
         { id: 'flowchart.fontAwesomeLabel', label: 'FontAwesome 4 icon labels embedded as SVG; unknown icon names degrade to plain text', status: 'supported' },
-        { id: 'flowchart.htmlLabel', label: 'HTML labels sanitized to plain text with <br> line breaks (never rendered as markup)', status: 'supported' },
+        { id: 'flowchart.htmlLabel', label: 'HTML labels sanitized to plain text with <br> line breaks in every diagram family (never rendered as markup)', status: 'supported' },
         { id: 'flowchart.markdownLabel', label: 'Markdown string labels sanitized to plain text', status: 'supported' },
         { id: 'flowchart.edgeId', label: 'edge IDs (A e1@--> B) parsed and dropped', status: 'supported' },
         { id: 'flowchart.quoted-edge-labels', label: 'quoted inline edge labels such as A -- "text" --> B', status: 'supported' },
@@ -169,7 +169,8 @@ const SUPPORT_MATRIX: SupportMatrix = {
                     ? partialTimeline()
                   : diagramType === 'gantt'
                 ? fullySupported('gantt', [
-                    { id: 'gantt.dated-task', label: 'sectioned tasks with ISO start dates and Nd/Nw/Nh durations', status: 'supported' },
+                    { id: 'gantt.title', label: 'chart titles drawn above the timeline (multi-line titles supported)', status: 'supported' },
+      { id: 'gantt.dated-task', label: 'sectioned tasks with ISO start dates and Nd/Nw/Nh durations', status: 'supported' },
                     { id: 'gantt.states', label: 'done, active, and crit task states rendered with colors', status: 'supported' },
                     { id: 'gantt.milestones', label: 'milestone tasks rendered as diamonds', status: 'supported' },
                     { id: 'gantt.dependencies', label: 'after <task> start dependencies', status: 'supported' },
@@ -781,15 +782,17 @@ function detectUnsupportedClassFeatures(source: string): UnsupportedFeature[] {
 function detectUnsupportedZenUmlFeatures(source: string): UnsupportedFeature[] {
   const features: UnsupportedFeature[] = [];
   for (const line of linesWithRanges(source)) {
-    // `participant`/`actor` declarations are supported (registered as columns);
-    // only control blocks, create/destroy, and async message forms remain
-    // unsupported.
-    if (/^\s*(?:create|destroy|if|else|while|for|loop|opt|alt|par|end|return)\b/i.test(line.text)
-      || /(?:--?>{2,}|\{|\})/.test(line.text)) {
+    // `if` / `else` / `loop` / `for` / `foreach` / `while` control blocks are
+    // supported (lowered onto the sequence layout with frames); braces that
+    // do not belong to a control opener fail closed in the parser. What
+    // remains unsupported: create/destroy, sequence-style block keywords,
+    // and multi-arrow (`->>` / `-->>`) message forms.
+    if (/^\s*(?:create|destroy|return|alt|opt|par|critical|break|end)\b/i.test(line.text)
+      || /--?>{2,}/.test(line.text)) {
       features.push(unsupportedSyntax(
         'zenuml.advanced',
         line,
-        'ZenUML blocks, async messages, and advanced control syntax are not supported yet.',
+        'ZenUML create/destroy, sequence-style block keywords, and multi-arrow message forms are not supported yet.',
         'error',
       ));
     }
@@ -1100,7 +1103,7 @@ function partialSequence(): DiagramSupportEntry {
       { id: 'sequence.links', label: 'bidirectional links: canonical <<->>/<<-->> and legacy <->/<-->', status: 'supported' },
     ],
     unsupportedSyntax: [
-      { id: 'sequence.advanced', label: 'multi-line note line breaks and invalid rect colors', status: 'unsupported' },
+      { id: 'sequence.advanced', label: 'invalid rect colors', status: 'unsupported' },
     ],
   };
 }
@@ -1115,11 +1118,12 @@ function partialClass(): DiagramSupportEntry {
       { id: 'class.relations', label: 'inheritance, composition, aggregation, association, link, dependency, and realization relations with labels and quoted cardinalities', status: 'supported' },
       { id: 'class.namespaces', label: 'namespace containers rendered as labeled boxes', status: 'supported' },
       { id: 'class.style', label: 'style directives and classDef definitions with safe hexadecimal or CSS named colors, stroke-width, and stroke-dasharray', status: 'supported' },
+      { id: 'class.notes', label: 'note for / left of / right of / floating class notes rendered as dashed-linked note boxes', status: 'supported' },
       { id: 'class.direction', label: 'direction TB/BT/LR/RL applied to the class diagram layout (defaults to LR)', status: 'supported' },
     ],
     unsupportedSyntax: [
       { id: 'class.advanced', label: 'click callbacks, and cssClass directives without visual effect', status: 'unsupported' },
-      { id: 'class.notes', label: 'note for / left of / right of class notes (accepted and skipped, not drawn)', status: 'unsupported' },
+
     ],
   };
 }
@@ -1159,7 +1163,7 @@ function partialMindmap(): DiagramSupportEntry { return { diagramType: 'mindmap'
 function partialRequirement(): DiagramSupportEntry { return { diagramType: 'requirement', status: 'partial', supportedSyntax: [{ id: 'requirement.block', label: 'typed requirement blocks with id, text, risk, and verification method', status: 'supported' }, { id: 'requirement.relationship', label: 'labeled semantic relationships', status: 'supported' }], unsupportedSyntax: [{ id: 'requirement.advanced', label: 'custom requirement styling and advanced relation syntax', status: 'unsupported' }] }; }
 function partialGitGraph(): DiagramSupportEntry { return { diagramType: 'gitgraph', status: 'partial', supportedSyntax: [{ id: 'gitgraph.commit', label: 'commits with ids, tags, and types including HIGHLIGHT coloring', status: 'supported' }, { id: 'gitgraph.branch-merge', label: 'branch, checkout, and merge history', status: 'supported' }, { id: 'gitgraph.cherry-pick', label: 'cherry-pick commits across branches', status: 'supported' }], unsupportedSyntax: [{ id: 'gitgraph.advanced', label: 'custom branch ordering and reverse commit rendering', status: 'unsupported' }] }; }
 function partialC4(): DiagramSupportEntry { return { diagramType: 'c4', status: 'partial', supportedSyntax: [{ id: 'c4.element', label: 'people, systems, containers, components, and external elements', status: 'supported' }, { id: 'c4.relationship', label: 'labeled directional relationships', status: 'supported' }, { id: 'c4.relationship-directions', label: 'Rel_Left/Right/Up/Down/Neighbor and BiRel', status: 'supported' }, { id: 'c4.boundaries', label: 'system, container, and enterprise boundaries plus deployment nodes rendered as containers', status: 'supported' }], unsupportedSyntax: [{ id: 'c4.advanced', label: 'custom element styling and relationship index macros', status: 'unsupported' }] }; }
-function partialZenUml(): DiagramSupportEntry { return { diagramType: 'zenuml', status: 'partial', supportedSyntax: [{ id: 'zenuml.call', label: 'labeled direct calls', status: 'supported' }, { id: 'zenuml.return', label: 'labeled returns', status: 'supported' }, { id: 'zenuml.declarations', label: 'participant and actor declarations', status: 'supported' }], unsupportedSyntax: [{ id: 'zenuml.advanced', label: 'control blocks and async message forms', status: 'unsupported' }] }; }
+function partialZenUml(): DiagramSupportEntry { return { diagramType: 'zenuml', status: 'partial', supportedSyntax: [{ id: 'zenuml.call', label: 'labeled direct calls', status: 'supported' }, { id: 'zenuml.return', label: 'labeled returns', status: 'supported' }, { id: 'zenuml.declarations', label: 'participant and actor declarations', status: 'supported' }, { id: 'zenuml.blocks', label: 'if / else / loop / for / while control blocks with one-line closers, rendered as sequence-style frames', status: 'supported' }], unsupportedSyntax: [{ id: 'zenuml.advanced', label: 'create/destroy, sequence-style block keywords, and multi-arrow message forms', status: 'unsupported' }] }; }
 function partialSankey(): DiagramSupportEntry { return { diagramType: 'sankey', status: 'partial', supportedSyntax: [{ id: 'sankey.csv', label: 'three-column weighted CSV records', status: 'supported' }, { id: 'sankey.dag', label: 'acyclic weighted flows', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'sankey.invalidCsv', label: 'malformed CSV and non-three-column records', status: 'unsupported' }, { id: 'sankey.invalidValue', label: 'zero, negative, and non-finite weights', status: 'unsupported' }, { id: 'sankey.cycle', label: 'cyclic flow graphs', status: 'unsupported' }, { id: 'sankey.advanced', label: 'diagram configuration and custom node styling', status: 'unsupported' }] }; }
 function partialQuadrant(): DiagramSupportEntry { return { diagramType: 'quadrant', status: 'partial', supportedSyntax: [{ id: 'quadrant.axes', label: 'title, axis labels, and quadrant captions', status: 'supported' }, { id: 'quadrant.points', label: 'normalized [0, 1] coordinate points', status: 'supported' }, { id: 'quadrant.point-styling', label: 'direct radius, color, stroke-color, and stroke-width point styles', status: 'supported' }, { id: 'quadrant.point-links', label: 'point-to-point connectors (A --> B) accepted; endpoints render, connector line not drawn', status: 'supported' }, { id: 'quadrant.classes', label: 'classDef definitions (color or fill) and leading or trailing :::class point references', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'quadrant.advanced', label: 'front-matter configuration and theme variables', status: 'unsupported' }] }; }
 function partialXyChart(): DiagramSupportEntry { return { diagramType: 'xychart', status: 'partial', supportedSyntax: [{ id: 'xychart.categorical-axis', label: 'categorical x-axis labels (with optional titles) and numeric y-axis ranges', status: 'supported' }, { id: 'xychart.numeric-axis', label: 'numeric x-axis ranges and auto y-axis ranges from data', status: 'supported' }, { id: 'xychart.horizontal', label: 'horizontal XY chart orientation', status: 'supported' }, { id: 'xychart.axis-titles', label: 'quoted or unquoted x/y-axis titles', status: 'supported' }, { id: 'xychart.bar-line-series', label: 'ordered bar and line series', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'xychart.advanced', label: 'front-matter configuration, data labels, named series legends, and theme variables', status: 'unsupported' }] }; }
@@ -1209,11 +1213,29 @@ function detectUnsupportedCynefinFeatures(source: string): UnsupportedFeature[] 
   return features;
 }
 
+/**
+ * Every diagram family passes its labels through the same parser sanitizer:
+ * `<br>` variants become real line breaks, other markup is stripped to plain
+ * text, and labels are never rendered as trusted HTML. Advertised once as a
+ * shared capability on every implemented entry so the matrix states the
+ * cross-family contract instead of only the flowchart-specific alias
+ * (`flowchart.htmlLabel`) that predates it.
+ */
+const HTML_LABEL_LINE_BREAKS: SyntaxCapability = {
+  id: 'labels.htmlSanitized',
+  label: '<br> labels become real line breaks and other markup is stripped to plain text (never rendered as trusted HTML)',
+  status: 'supported',
+};
+
 function cloneEntry(entry: DiagramSupportEntry): DiagramSupportEntry {
+  const supportedSyntax = entry.supportedSyntax.map(item => ({ ...item }));
+  if (entry.status !== 'planned' && !supportedSyntax.some(item => item.id === HTML_LABEL_LINE_BREAKS.id)) {
+    supportedSyntax.push({ ...HTML_LABEL_LINE_BREAKS });
+  }
   return {
     diagramType: entry.diagramType,
     status: entry.status,
-    supportedSyntax: entry.supportedSyntax.map(item => ({ ...item })),
+    supportedSyntax,
     unsupportedSyntax: entry.unsupportedSyntax.map(item => ({ ...item })),
   };
 }

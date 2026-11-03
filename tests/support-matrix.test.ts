@@ -379,14 +379,16 @@ describe('support matrix production contract', () => {
   });
 
   it('surfaces advanced ZenUML syntax before the WASM render path', () => {
-    expect(analyzeSupport('zenuml\n  Alice->Bob: Authenticate {\n    return Token\n  }')).toMatchObject({
+    // `return` message forms stay unsupported; `if`/`else`/`loop` control
+    // blocks render now, so braces no longer trip the gate.
+    expect(analyzeSupport('zenuml\n  Alice->Bob: Authenticate\n  return Token')).toMatchObject({
       diagramType: 'zenuml',
       status: 'partial',
       unsupportedFeatures: expect.arrayContaining([
         expect.objectContaining({
           id: 'zenuml.advanced',
           severity: 'error',
-          range: expect.objectContaining({ startLine: 2, startColumn: 3 }),
+          range: expect.objectContaining({ startLine: 3, startColumn: 3 }),
         }),
       ]),
     });
@@ -916,6 +918,7 @@ const SUPPORT_RENDER_SAMPLES: Record<string, string> = {
   'zenuml::zenuml.call': 'zenuml\n  A->B: hello',
   'zenuml::zenuml.return': 'zenuml\n  A->B: x\n  B-->A: y',
   'zenuml::zenuml.declarations': 'zenuml\n  participant A\n  A->B: x',
+  'zenuml::zenuml.blocks': 'zenuml\n  if (ok) {\n    A->B: yes\n  } else {\n    B-->A: no\n  }',
 
   // sankey
   'sankey::sankey.csv': 'sankey\nA,B,10\nB,C,5',
@@ -1008,6 +1011,41 @@ const SUPPORT_RENDER_SAMPLES: Record<string, string> = {
   'cynefin::cynefin.transitions': 'cynefin-beta\nclear\n"a"\ncomplex\n"b"\nclear --> complex : "x"',
   'cynefin::cynefin.title': 'cynefin-beta\ntitle T\nclear\n"a"',
   'cynefin::acc.accessibility': 'cynefin-beta\n  accTitle: T\n  accDescr: D\nclear\n"a"',
+
+  // Cross-family `<br>` label line breaks: one sample per family, each using
+  // the label surface AI output exercises most for that family.
+  'flowchart::labels.htmlSanitized': 'flowchart TD\n  A["one<br/>two"] --> B',
+  'sequence::labels.htmlSanitized': 'sequenceDiagram\n  A->>B: one<br/>two',
+  'class::class.notes': 'classDiagram\n  class A\n  note for A "remember this"\n  A --> B',
+  'class::labels.htmlSanitized': 'classDiagram\n  class A\n  A --> B : "one<br/>two"',
+  'state::labels.htmlSanitized': 'stateDiagram-v2\n  state "one<br/>two" as s1\n  s1 --> s2',
+  'er::labels.htmlSanitized': 'erDiagram\n  A ||--o{ B : one<br/>two',
+  'user-journey::labels.htmlSanitized': 'journey\n  section S\n    one<br/>two: 5: Me',
+  'gantt::gantt.title': 'gantt\n  title Plan\n  section S\n  Task :done, 2024-01-01, 30d',
+  'gantt::labels.htmlSanitized': 'gantt\n  section S\n  one<br/>two :done, 2024-01-01, 30d',
+  'pie::labels.htmlSanitized': 'pie\n  "one<br/>two" : 1',
+  'quadrant::labels.htmlSanitized': 'quadrantChart\n  one<br/>two: [0.3, 0.6]',
+  'requirement::labels.htmlSanitized': 'requirementDiagram\n  requirement R {\n    id: 1\n    text: one<br/>two\n  }',
+  'gitgraph::labels.htmlSanitized': 'gitGraph\n  commit id: "one<br/>two"',
+  'c4::labels.htmlSanitized': 'C4Context\n  Person(u, "one<br/>two")\n  System(s, "Sys")\n  Rel(u, s, "uses")',
+  'mindmap::labels.htmlSanitized': 'mindmap\n  root((M))\n    A[one<br/>two]',
+  'timeline::labels.htmlSanitized': 'timeline\n  2020 : one<br/>two',
+  'zenuml::labels.htmlSanitized': 'zenuml\n  A->B: one<br/>two',
+  'sankey::labels.htmlSanitized': 'sankey-beta\none<br/>two,B,10\nB,C,5',
+  'xychart::labels.htmlSanitized': 'xychart-beta\n  title "one<br/>two"\n  x-axis [a, b]\n  y-axis 0 --> 10\n  bar [1, 2]',
+  'block::labels.htmlSanitized': 'block-beta\n  columns 2\n  A["one<br/>two"] B',
+  'packet::labels.htmlSanitized': 'packet\n  0-7: "one<br/>two"\n  +8: "B"',
+  'kanban::labels.htmlSanitized': 'kanban\n  done[A]\n    t1[one<br/>two]',
+  'architecture::labels.htmlSanitized': 'architecture-beta\n  service a(server)[one<br/>two]\n  service b(database)[B]\n  a:R --> L:b',
+  'radar::labels.htmlSanitized': 'radar-beta\n  axis a["one<br/>two"], b["B"], c["C"]\n  curve x{1, 2, 3}\n  min 0\n  max 5',
+  'treemap::labels.htmlSanitized': 'treemap-beta\n"Root"\n  "one<br/>two": 10',
+  'venn::labels.htmlSanitized': 'venn-beta\n  set one<br/>two\n  set B',
+  'swimlanes::labels.htmlSanitized': 'swimlane-beta LR\n  subgraph You\n    a[one<br/>two]\n  end',
+  'ishikawa::labels.htmlSanitized': 'ishikawa-beta\n  one<br/>two\n  Category\n    Cause',
+  'event-modeling::labels.htmlSanitized': 'eventmodeling\n  tf 01 ui one<br/>two',
+  'wardley::labels.htmlSanitized': 'wardley-beta\ntitle one<br/>two\nanchor A [0.9, 0.8]',
+  'cynefin::labels.htmlSanitized': 'cynefin-beta\n  clear\n  "one<br/>two"',
+  'treeview::labels.htmlSanitized': 'tree\n  Root\n    one<br/>two',
 };
 
 describe('support matrix render contract', () => {

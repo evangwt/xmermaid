@@ -74,10 +74,12 @@ describe('AI-emitted syntax real WASM contract', () => {
     expect(() => layoutFor('classDiagram\n  direction XY\n  A --> B')).toThrow(/direction/i);
   });
 
-  it('accepts and skips class notes instead of failing the diagram', () => {
+  it('parses every class note form without failing the diagram', () => {
     for (const note of ['note for A "hello"', 'note left of A "hi"', 'note right of A "hi"', 'note "floating"']) {
       const layout = layoutFor(`classDiagram\n  class A\n  ${note}\n  A --> B`);
-      expect(layout.nodes, note).toHaveLength(2);
+      // Notes used to be skipped; they now render, so the note box joins the
+      // two class boxes (floating notes attach to the first class).
+      expect(layout.nodes, note).toHaveLength(3);
     }
   });
 
@@ -221,6 +223,44 @@ describe('AI-emitted syntax real WASM contract', () => {
   // Regression: zenuml `participant`/`actor` declarations used to be rejected.
   it('accepts explicit zenuml participant declarations', () => {
     const layout = layoutFor('zenuml\n  participant A\n  A->B: x');
-    expect(layout.nodes.map((node: any) => node.id)).toEqual(['A', 'B']);
+    expect(layout.sequence.participants.map((participant: any) => participant.id)).toEqual(['A', 'B']);
   });
+
+// Class notes used to be accepted and silently skipped; they now lower to
+// note-box nodes dashed-linked to their target class.
+it('lowers class notes to dashed-linked note boxes', () => {
+  const layout = layoutFor('classDiagram\n  class Animal\n  note for Animal "remember this"\n  class Duck\n  Animal <|-- Duck');
+  const noteNode = layout.nodes.find((node: any) => node.id === 'class-note-0');
+  expect(noteNode).toMatchObject({ label: 'remember this' });
+  const noteEdge = layout.edges.find((edge: any) => edge.from === 'class-note-0');
+  expect(noteEdge).toMatchObject({ to: 'Animal', style: 'dotted' });
+});
+
+it('wraps sequence note text on explicit line breaks', () => {
+  const layout = layoutFor('sequenceDiagram\n  A->>B: hi\n  Note over A,B: one<br/>two');
+  const note = layout.sequence.notes[0];
+  expect(note.lines).toEqual(['one', 'two']);
+  expect(note.bounds.height).toBeGreaterThan(36);
+});
+
+// ZenUML control blocks lower onto the sequence layout as frames; `if` is an
+// alt frame, `} else {` stays one frame with an Else divider.
+it('lowers zenuml control blocks onto sequence frames', () => {
+  const layout = layoutFor([
+    'zenuml',
+    '  A->B: call',
+    '  if (ok) {',
+    '    A->B: yes',
+    '  } else {',
+    '    B-->A: no',
+    '  }',
+    '  loop retry {',
+    '    B->A: again',
+    '  }',
+  ].join('\n'));
+  expect(layout.sequence.blocks.map((block: any) => block.kind)).toEqual(['alt', 'loop']);
+  const alt = layout.sequence.blocks[0];
+  expect(alt.label).toBe('ok');
+  expect(alt.dividers.map((divider: any) => divider.label)).toEqual(['']);
+});
 });

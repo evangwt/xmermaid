@@ -31,10 +31,12 @@ describe('ZenUML real WASM contract', () => {
       ],
     });
     expect(getDiagramType(astJson)).toBe('zenuml');
-    expect(layout.nodes.map(node => node.id)).toEqual(['Alice', 'Bob']);
-    expect(layout.edges).toMatchObject([
-      { from: 'Alice', to: 'Bob', label: 'Authenticate', style: 'arrow' },
-      { from: 'Bob', to: 'Alice', label: 'Token', style: 'dotted' },
+    // ZenUML lowers onto the sequence layout (it is a sequence dialect), so
+    // call/return keep their solid/dashed edge semantics on lifelines.
+    expect(layout.sequence.participants.map(participant => participant.id)).toEqual(['Alice', 'Bob']);
+    expect(layout.sequence.messages).toMatchObject([
+      { from: 'Alice', to: 'Bob', label: 'Authenticate', dashed: false },
+      { from: 'Bob', to: 'Alice', label: 'Token', dashed: true },
     ]);
   });
 });

@@ -650,8 +650,11 @@ export const CORPUS = [
     id: 'class-note',
     family: 'class',
     category: 'family-specific',
-    variant: 'note for A "..." (documented skip)',
+    // Notes render as dashed-linked note boxes since 2026-10-26 (they used
+    // to be accepted and silently skipped).
+    variant: 'note for A "..."',
     source: lines('classDiagram', '  class A', '  note for A "hello"', '  A --> B'),
+    expect: 'renders',
     mustContain: ['hello'],
     expect: 'silent-drop',
   },
@@ -1193,9 +1196,32 @@ export const CORPUS = [
     id: 'zenuml-if-block',
     family: 'zenuml',
     category: 'family-specific',
-    variant: 'if block (documented unsupported)',
+    // Control blocks render as sequence-style frames since 2026-10-26
+    // (zenuml lowers onto the sequence layout).
+    variant: 'if block',
     source: lines('zenuml', '  if (x) {', '    A->B: y', '  }'),
-    expect: 'throws',
+    expect: 'renders',
+    mustContain: ['y'],
+  },
+  {
+    id: 'zenuml-if-else-loop',
+    family: 'zenuml',
+    category: 'family-specific',
+    variant: 'if/else with one-line closers and a labeled loop',
+    source: lines(
+      'zenuml',
+      '  A->B: call',
+      '  if (ok) {',
+      '    A->B: yes',
+      '  } else {',
+      '    B-->A: no',
+      '  }',
+      '  loop retry {',
+      '    B->A: again',
+      '  }',
+    ),
+    expect: 'renders',
+    mustContain: ['ok', 'yes', 'no', 'retry', 'again'],
   },
 
   // =========================================================================
@@ -1857,6 +1883,10 @@ export const CORPUS = [
     category: 'security',
     variant: '<svg onload> in quadrant point label',
     source: lines('quadrantChart', '  <svg onload=alert(1)>: [0.3, 0.6]'),
+    // Sanitizing before the emptiness check (2026-10-26) rejects a label that
+    // is nothing but markup: this used to render as an invisible, empty
+    // point; a clean parse rejection is the intended posture now.
+    expect: 'throws',
     security: true,
   },
   {
@@ -2138,6 +2168,16 @@ export const CORPUS = [
     mustContain: ['hello', 'BRPROBE'],
     mustNotContain: ['<br'],
     note: 'control: sequence already converts <br/> to a real line break',
+  },
+  {
+    id: 'br-sequence-note',
+    family: 'sequence',
+    category: 'labels',
+    variant: '<br/> line break inside a note',
+    source: lines('sequenceDiagram', '  A->>B: hi', '  Note over A,B: one<br/>BRPROBE'),
+    mustContain: ['one', 'BRPROBE'],
+    mustNotContain: ['<br'],
+    note: 'note text wraps on explicit breaks since 2026-10-26 (wrap_text used to fold the newline into one line)',
   },
   {
     id: 'br-class',

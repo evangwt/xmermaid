@@ -338,6 +338,22 @@ pub struct ClassAst {
     /// Optional `direction TB | BT | LR | RL` directive; defaults to LR.
     #[serde(default)]
     pub direction: FlowDirection,
+    /// `note for X "t"` / `note left of X "t"` / `note right of X "t"` /
+    /// floating `note "t"` declarations, rendered as dashed-linked note boxes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<ClassNote>,
+}
+
+/// A class diagram note. `left of` / `right of` placement hints are parsed
+/// but not honored by the static layout; the note box is auto-placed and
+/// dashed-linked to its target.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClassNote {
+    /// Class the note attaches to; `None` for a floating note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    /// Sanitized note text; explicit `<br>` breaks are real line breaks.
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -667,6 +683,11 @@ pub struct C4Boundary {
 pub struct ZenUmlAst {
     pub participants: Vec<String>,
     pub messages: Vec<ZenUmlMessage>,
+    /// Source-order event stream driving the sequence layout: one `Message`
+    /// event per message plus `BlockStart` / `BlockDivider` / `BlockEnd`
+    /// for `if` / `else` / `loop` / `for` / `while` control blocks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<SequenceEvent>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

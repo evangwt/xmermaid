@@ -401,3 +401,26 @@ if (forbidden.length > 0) {
 ---
 
 _本文件为设计产出，未修改任何源码；所有行号与结论均可逐条回到当前源码核验。_
+
+---
+
+## 9. 落地记录（2026-10-25）
+
+批 2/3/4 已全部落地，与方案的差异及最终状态：
+
+- **实现方式**：未按 §6 在每族布局中改几何，而是在渲染器统一新增 `appendLabelLines`（svg.ts）按 `
+` 拆 tspan；仅三处布局需要配合——gantt / swimlanes / event_modeling 的 `label_lines` 原先是整串单行，改为按换行切分。块状固定尺寸的族（block、wardley 等）容器不随行数增长，多行文本可能贴边或溢出边框但不裁剪、不丢失——**这与 Mermaid 不同**：Mermaid 会按内容撑大容器，本实现不回传行数给布局尺寸，是已知的保真缺口而非对齐。
+- **契约（§4 方案 A）**：`src/support.ts` 以共享能力 `labels.htmlSanitized` 注入全部 30 个非 planned 图族（`cloneEntry` 统一追加），`flowchart.htmlLabel` 保留为别名；`tests/support-matrix.test.ts` 为 30 族各配一个真实渲染样例，宣称=行为由 `it.each` 强制。
+- **门禁（§5）**：`LITERAL_MARKUP_CEILING` 16 → 0，`RENDERS_FLOOR` 219 → 235（266 探针：235 renders / 19 throws / 11 security-blocked / 1 silent-drop——唯一 silent-drop 是 class note 的文档化跳过）。
+- **测试**：`crates/xmermaid-parser/tests/parser_label_line_breaks_test.rs`（16 族解析层换行断言）+ `tests/br-line-breaks-render.test.ts`（16 族全管线 tspan 断言）+ support-matrix 30 样例。
+- **cynefin 特例**：条目按最长行测宽、按行数增高（`itemHeight`），多行不溢出胶囊。
+
+### 9.1 自查修复（2026-10-26，刻薄 review 之后）
+
+落地次日对本轮改动的自查发现四处缺陷，均已修复并加了回归门禁：
+
+1. **cynefin 条目重叠（本轮引入的回归）**：条目高度按行数增长到 39px，但间距仍固定——confusion 域 24px 间距下多行条目与下一条重叠 8.5px（该域 24px 间距下单行条目本就重叠 2px，属既有缺陷）。修复：游标按真实条目高度 + 8px 间距推进，两域统一 34px 基准。新增"条目不重叠"几何断言。
+2. **quadrant 空-label 逃逸（本轮引入）**：非空校验先于清洗执行，`<br/>: [0.3, 0.6]` 清洗后变空字符串，渲染出无文字孤点。修复：清洗提前到校验之前，此类输入现在报错。
+3. **venn 裸名 id 分裂（本轮引入的困惑）**：`set A<br/>B` 的 id 保留原始标记而 label 已清洗，`union` 引用可见名必然失败。修复：裸名 id 取清洗后首行。既有缺陷（union 引用 br 名字原本也不成立），但分裂是本轮造成的。
+4. **gantt `title` 死数据（既有缺陷，本轮曾为其写无效测试）**：布局预留标题带但渲染器从不绘制。修复：经 `pie_title` 槽位渲染为通用图表标题，多行标题按行数扩展预留高度；矩阵新增 `gantt.title` 能力与渲染样例。
+5. 另：`appendLabelLines` 拆行时移除父级 `dy`（sankey 首行基线偏移）；新增"全部 tspan 落在 viewBox 内"几何门禁。§9 首段"与 Mermaid 行为一致"的表述已更正为如实描述缺口。

@@ -171,6 +171,23 @@ export class SVGRenderer {
     }
     if (layout.swimlanes) this.renderSwimlanes(svg, layout);
 
+    // Non-pie layouts reuse the `pie_title` slot as the generic chart title
+    // (gantt sets it today; its layout reserves the title band). The pie
+    // renderer draws its own title inside renderPie.
+    if (!layout.pie_slices?.length && layout.pie_title) {
+      const chartTitle = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      chartTitle.classList.add('chart-title');
+      chartTitle.setAttribute('x', String(layout.dimensions.width / 2));
+      chartTitle.setAttribute('y', '26');
+      chartTitle.setAttribute('text-anchor', 'middle');
+      chartTitle.setAttribute('fill', this.theme.colors.nodeText);
+      chartTitle.setAttribute('font-family', this.theme.fontFamily);
+      chartTitle.setAttribute('font-size', String(this.theme.fontSize + 2));
+      chartTitle.setAttribute('font-weight', '700');
+      this.appendLabelLines(chartTitle, layout.pie_title);
+      svg.appendChild(chartTitle);
+    }
+
     // Draw subgraph container boxes beneath edges and nodes.
     for (const box of layout.subgraph_boxes ?? []) {
       const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
@@ -225,7 +242,6 @@ export class SVGRenderer {
     const hasTitle = Boolean(layout.pie_title);
     if (hasTitle) {
       const title = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-      title.textContent = layout.pie_title!;
       title.setAttribute('x', String(layout.dimensions.width / 2));
       title.setAttribute('y', '30');
       title.setAttribute('text-anchor', 'middle');
@@ -233,6 +249,7 @@ export class SVGRenderer {
       title.setAttribute('font-family', this.theme.fontFamily);
       title.setAttribute('font-size', String(this.theme.fontSize + 4));
       title.setAttribute('font-weight', '600');
+      this.appendLabelLines(title, layout.pie_title!);
       svg.appendChild(title);
     }
     const cx = layout.dimensions.width / 2;
@@ -250,12 +267,12 @@ export class SVGRenderer {
         swatch.setAttribute('fill', palette[index % palette.length]);
         svg.appendChild(swatch);
         const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-        label.textContent = `${slice.label}: ${slice.value}`;
         label.setAttribute('x', String(legendX + 20));
         label.setAttribute('y', String(y + 1));
         label.setAttribute('fill', this.theme.colors.nodeText);
         label.setAttribute('font-family', this.theme.fontFamily);
         label.setAttribute('font-size', String(this.theme.fontSize - 1));
+        this.appendLabelLines(label, `${slice.label}: ${slice.value}`);
         svg.appendChild(label);
       });
     }
@@ -268,7 +285,7 @@ export class SVGRenderer {
       path.setAttribute('d', `M ${cx} ${cy} L ${start.x} ${start.y} A ${radius} ${radius} 0 ${slice.end_angle - slice.start_angle > Math.PI ? 1 : 0} 1 ${end.x} ${end.y} Z`);
       path.setAttribute('fill', palette[index % palette.length]); path.setAttribute('stroke', this.theme.colors.background); path.setAttribute('stroke-width', '2'); svg.appendChild(path);
       const mid = (slice.start_angle + slice.end_angle) / 2; const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-      text.textContent = `${slice.label} ${slice.value}`; text.setAttribute('x', String(cx + (radius + 28) * Math.cos(mid))); text.setAttribute('y', String(cy + (radius + 28) * Math.sin(mid))); text.setAttribute('fill', this.theme.colors.nodeText); text.setAttribute('font-size', String(this.theme.fontSize)); text.setAttribute('text-anchor', Math.cos(mid) > .2 ? 'start' : Math.cos(mid) < -.2 ? 'end' : 'middle'); svg.appendChild(text);
+      text.setAttribute('x', String(cx + (radius + 28) * Math.cos(mid))); text.setAttribute('y', String(cy + (radius + 28) * Math.sin(mid))); text.setAttribute('fill', this.theme.colors.nodeText); text.setAttribute('font-size', String(this.theme.fontSize)); text.setAttribute('text-anchor', Math.cos(mid) > .2 ? 'start' : Math.cos(mid) < -.2 ? 'end' : 'middle'); this.appendLabelLines(text, `${slice.label} ${slice.value}`); svg.appendChild(text);
     });
   }
 
@@ -307,7 +324,7 @@ export class SVGRenderer {
       text.setAttribute('fill', this.theme.colors.nodeText);
       text.setAttribute('font-family', this.theme.fontFamily);
       text.setAttribute('font-size', String(Math.max(10, this.theme.fontSize - 2)));
-      text.textContent = value;
+      this.appendLabelLines(text, value);
       group.appendChild(text);
     };
     if (chart.title) addText(chart.title, chart.plot.x, chart.plot.y - 18, 'start');
@@ -440,7 +457,7 @@ export class SVGRenderer {
       label.setAttribute('fill', this.theme.colors.nodeText);
       label.setAttribute('font-family', this.theme.fontFamily);
       label.setAttribute('font-size', String(Math.max(10, this.theme.fontSize - 1)));
-      label.textContent = node.id;
+      this.appendLabelLines(label, node.id);
       group.appendChild(label);
     });
     svg.appendChild(group);
@@ -516,7 +533,7 @@ export class SVGRenderer {
     if (className) text.classList.add(className);
     text.setAttribute('x', String(x)); text.setAttribute('y', String(y)); text.setAttribute('text-anchor', anchor);
     text.setAttribute('fill', fill); text.setAttribute('font-family', this.theme.fontFamily); text.setAttribute('font-size', String(size));
-    text.textContent = value;
+    this.appendLabelLines(text, value);
     group.appendChild(text);
   }
 
@@ -530,7 +547,7 @@ export class SVGRenderer {
     const nodes = diagram.blocks.map<LayoutNode>(block => ({
       id: block.id,
       label: block.label,
-      label_lines: [block.label],
+      label_lines: block.label.split('\n'),
       center: { x: block.bounds.x + block.bounds.width / 2, y: block.bounds.y + block.bounds.height / 2 },
       bounds: block.bounds,
       shape: 'RoundedRect',
@@ -640,7 +657,7 @@ export class SVGRenderer {
         text.setAttribute('font-family', this.theme.fontFamily);
         text.setAttribute('font-size', String(Math.max(10, this.theme.fontSize - (node.is_leaf ? 1 : 2))));
         text.setAttribute('font-weight', node.is_leaf ? '600' : '700');
-        text.textContent = node.is_leaf ? `${node.label} · ${node.value}` : node.label;
+        this.appendLabelLines(text, node.is_leaf ? `${node.label} · ${node.value}` : node.label);
         cell.appendChild(text);
       }
       group.appendChild(cell);
@@ -701,7 +718,6 @@ export class SVGRenderer {
 
       const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
       label.classList.add('radar-axis-label');
-      label.textContent = axis.label;
       label.setAttribute('x', String(axis.label_position.x));
       label.setAttribute('y', String(axis.label_position.y));
       label.setAttribute('text-anchor', Math.abs(axis.label_position.x - chart.center.x) < 8 ? 'middle' : axis.label_position.x > chart.center.x ? 'start' : 'end');
@@ -710,6 +726,7 @@ export class SVGRenderer {
       label.setAttribute('font-family', this.theme.fontFamily);
       label.setAttribute('font-size', String(Math.max(10, this.theme.fontSize - 1)));
       label.setAttribute('font-weight', '600');
+      this.appendLabelLines(label, axis.label);
       group.appendChild(label);
     }
 
@@ -743,7 +760,6 @@ export class SVGRenderer {
     if (chart.title) {
       const title = document.createElementNS('http://www.w3.org/2000/svg', 'text');
       title.classList.add('radar-title');
-      title.textContent = chart.title;
       title.setAttribute('x', String(chart.center.x));
       title.setAttribute('y', String(Math.max(28, chart.center.y - chart.radius - 48)));
       title.setAttribute('text-anchor', 'middle');
@@ -751,6 +767,7 @@ export class SVGRenderer {
       title.setAttribute('font-family', this.theme.fontFamily);
       title.setAttribute('font-size', String(this.theme.fontSize + 3));
       title.setAttribute('font-weight', '700');
+      this.appendLabelLines(title, chart.title);
       group.appendChild(title);
     }
     svg.appendChild(group);
@@ -767,7 +784,6 @@ export class SVGRenderer {
     if (chart.title) {
       const title = document.createElementNS('http://www.w3.org/2000/svg', 'text');
       title.classList.add('packet-title');
-      title.textContent = chart.title;
       title.setAttribute('x', String(layout.dimensions.width / 2));
       title.setAttribute('y', '56');
       title.setAttribute('text-anchor', 'middle');
@@ -775,6 +791,7 @@ export class SVGRenderer {
       title.setAttribute('font-family', this.theme.fontFamily);
       title.setAttribute('font-size', String(this.theme.fontSize + 3));
       title.setAttribute('font-weight', '700');
+      this.appendLabelLines(title, chart.title);
       group.appendChild(title);
     }
 
@@ -802,7 +819,6 @@ export class SVGRenderer {
         if (segmentIndex === 0 && bounds.width >= 54) {
           const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
           label.classList.add('packet-field-label');
-          label.textContent = field.label;
           label.setAttribute('x', String(bounds.x + bounds.width / 2));
           label.setAttribute('y', String(bounds.y + bounds.height / 2));
           label.setAttribute('text-anchor', 'middle');
@@ -811,6 +827,7 @@ export class SVGRenderer {
           label.setAttribute('font-family', this.theme.fontFamily);
           label.setAttribute('font-size', String(Math.max(10, this.theme.fontSize - 1)));
           label.setAttribute('font-weight', '600');
+          this.appendLabelLines(label, field.label);
           fieldGroup.appendChild(label);
         }
       });
@@ -827,10 +844,10 @@ export class SVGRenderer {
     chart.sets.forEach((set, index) => {
       const setGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g'); setGroup.classList.add('venn-set');
       const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); circle.setAttribute('cx', String(set.center.x)); circle.setAttribute('cy', String(set.center.y)); circle.setAttribute('r', String(set.radius)); circle.setAttribute('fill', palette[index % palette.length]!); circle.setAttribute('fill-opacity', '.25'); circle.setAttribute('stroke', palette[index % palette.length]!); circle.setAttribute('stroke-width', '2'); setGroup.appendChild(circle);
-      const label = document.createElementNS('http://www.w3.org/2000/svg', 'text'); label.classList.add('venn-set-label'); label.textContent = set.label; label.setAttribute('x', String(set.center.x)); label.setAttribute('y', String(set.center.y - set.radius * .58)); label.setAttribute('text-anchor', 'middle'); label.setAttribute('fill', this.theme.colors.nodeText); label.setAttribute('font-family', this.theme.fontFamily); label.setAttribute('font-size', String(this.theme.fontSize)); label.setAttribute('font-weight', '700'); setGroup.appendChild(label); group.appendChild(setGroup);
+      const label = document.createElementNS('http://www.w3.org/2000/svg', 'text'); label.classList.add('venn-set-label'); label.setAttribute('x', String(set.center.x)); label.setAttribute('y', String(set.center.y - set.radius * .58)); label.setAttribute('text-anchor', 'middle'); label.setAttribute('fill', this.theme.colors.nodeText); label.setAttribute('font-family', this.theme.fontFamily); label.setAttribute('font-size', String(this.theme.fontSize)); label.setAttribute('font-weight', '700'); this.appendLabelLines(label, set.label); setGroup.appendChild(label); group.appendChild(setGroup);
     });
-    chart.unions.forEach(union => { const label = document.createElementNS('http://www.w3.org/2000/svg', 'text'); label.classList.add('venn-union-label'); label.textContent = union.label; label.setAttribute('x', String(union.position.x)); label.setAttribute('y', String(union.position.y)); label.setAttribute('text-anchor', 'middle'); label.setAttribute('dominant-baseline', 'middle'); label.setAttribute('fill', this.theme.colors.nodeText); label.setAttribute('font-family', this.theme.fontFamily); label.setAttribute('font-size', String(this.theme.fontSize + 1)); label.setAttribute('font-weight', '700'); group.appendChild(label); });
-    if (chart.title) { const text = document.createElementNS('http://www.w3.org/2000/svg', 'text'); text.classList.add('venn-title'); text.textContent = chart.title; text.setAttribute('x', String(layout.dimensions.width / 2)); text.setAttribute('y', '58'); text.setAttribute('text-anchor', 'middle'); text.setAttribute('fill', this.theme.colors.nodeText); text.setAttribute('font-family', this.theme.fontFamily); text.setAttribute('font-size', String(this.theme.fontSize + 3)); text.setAttribute('font-weight', '700'); group.appendChild(text); }
+    chart.unions.forEach(union => { const label = document.createElementNS('http://www.w3.org/2000/svg', 'text'); label.classList.add('venn-union-label'); label.setAttribute('x', String(union.position.x)); label.setAttribute('y', String(union.position.y)); label.setAttribute('text-anchor', 'middle'); label.setAttribute('dominant-baseline', 'middle'); label.setAttribute('fill', this.theme.colors.nodeText); label.setAttribute('font-family', this.theme.fontFamily); label.setAttribute('font-size', String(this.theme.fontSize + 1)); label.setAttribute('font-weight', '700'); this.appendLabelLines(label, union.label); group.appendChild(label); });
+    if (chart.title) { const text = document.createElementNS('http://www.w3.org/2000/svg', 'text'); text.classList.add('venn-title'); text.setAttribute('x', String(layout.dimensions.width / 2)); text.setAttribute('y', '58'); text.setAttribute('text-anchor', 'middle'); text.setAttribute('fill', this.theme.colors.nodeText); text.setAttribute('font-family', this.theme.fontFamily); text.setAttribute('font-size', String(this.theme.fontSize + 3)); text.setAttribute('font-weight', '700'); this.appendLabelLines(text, chart.title); group.appendChild(text); }
     svg.appendChild(group);
   }
 
@@ -852,10 +869,11 @@ export class SVGRenderer {
     const domains = new Map(chart.domains.map(domain => [domain.id, domain]));
     const text = (value: string, x: number, y: number, className: string, size: number, weight = '500') => {
       const element = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-      element.classList.add(className); element.textContent = value;
+      element.classList.add(className);
       element.setAttribute('x', String(x)); element.setAttribute('y', String(y)); element.setAttribute('text-anchor', 'middle');
       element.setAttribute('fill', this.theme.colors.nodeText); element.setAttribute('font-family', this.theme.fontFamily);
       element.setAttribute('font-size', String(size)); element.setAttribute('font-weight', weight);
+      this.appendLabelLines(element, value);
       group.appendChild(element);
     };
 
@@ -887,18 +905,26 @@ export class SVGRenderer {
     }
 
     for (const domain of chart.domains) {
-      for (const [index, item] of domain.items.entries()) {
+      // Items stack from a fixed top anchor and advance by each item's real
+      // height plus the 8px gap: single-line items keep the historical 34px
+      // pitch, multi-line items grow the pitch instead of overlapping the
+      // next item (the confusion domain's old 24px pitch overlapped even
+      // single-line items by 2px).
+      let itemCursorY = domain.bounds.y + (domain.id === 'confusion' ? 18 : 49);
+      for (const item of domain.items) {
         const itemGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g'); itemGroup.classList.add('cynefin-item');
-        const center = domain.id === 'confusion'
-          ? { x: domain.bounds.x + domain.bounds.width / 2, y: domain.bounds.y + 31 + Math.min(index, 2) * 24 }
-          : { x: domain.bounds.x + domain.bounds.width / 2, y: domain.bounds.y + 62 + index * 34 };
-        const width = Math.min(domain.bounds.width - 36, Math.max(108, this.measureText(item.label, this.theme.fontSize - 2) + 26));
+        const itemLines = item.label.split('\n');
+        const longest = Math.max(...itemLines.map(line => this.measureText(line, this.theme.fontSize - 2)));
+        const width = Math.min(domain.bounds.width - 36, Math.max(108, longest + 26));
+        const itemHeight = Math.max(26, itemLines.length * 15 + 9);
+        const center = { x: domain.bounds.x + domain.bounds.width / 2, y: itemCursorY + itemHeight / 2 };
+        itemCursorY += itemHeight + 8;
         const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-        rect.setAttribute('x', String(center.x - width / 2)); rect.setAttribute('y', String(center.y - 13)); rect.setAttribute('width', String(width)); rect.setAttribute('height', '26'); rect.setAttribute('rx', '8');
+        rect.setAttribute('x', String(center.x - width / 2)); rect.setAttribute('y', String(center.y - itemHeight / 2)); rect.setAttribute('width', String(width)); rect.setAttribute('height', String(itemHeight)); rect.setAttribute('rx', '8');
         rect.setAttribute('fill', this.theme.colors.nodeFill); rect.setAttribute('stroke', this.theme.colors.nodeStroke); rect.setAttribute('stroke-width', '1'); itemGroup.appendChild(rect);
-        const label = document.createElementNS('http://www.w3.org/2000/svg', 'text'); label.textContent = item.label;
+        const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
         label.setAttribute('x', String(center.x)); label.setAttribute('y', String(center.y + 4)); label.setAttribute('text-anchor', 'middle');
-        label.setAttribute('fill', this.theme.colors.nodeText); label.setAttribute('font-family', this.theme.fontFamily); label.setAttribute('font-size', String(Math.max(10, this.theme.fontSize - 2))); itemGroup.appendChild(label);
+        label.setAttribute('fill', this.theme.colors.nodeText); label.setAttribute('font-family', this.theme.fontFamily); label.setAttribute('font-size', String(Math.max(10, this.theme.fontSize - 2))); this.appendLabelLines(label, item.label); itemGroup.appendChild(label);
         group.appendChild(itemGroup);
       }
     }
@@ -931,12 +957,13 @@ export class SVGRenderer {
       branch.setAttribute('stroke', this.theme.colors.edgeStroke); branch.setAttribute('stroke-width', cause.depth ? '1.25' : '1.8');
       causeGroup.appendChild(branch);
       const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-      label.classList.add('ishikawa-cause-label'); label.textContent = cause.label;
+      label.classList.add('ishikawa-cause-label');
       label.setAttribute('x', String(cause.position.x - 7));
       label.setAttribute('y', String(cause.position.y + (cause.position.y < chart.spine_start.y ? -5 : 15)));
       label.setAttribute('text-anchor', 'end'); label.setAttribute('fill', this.theme.colors.nodeText);
       label.setAttribute('font-family', this.theme.fontFamily); label.setAttribute('font-size', String(Math.max(10, this.theme.fontSize - cause.depth)));
       label.setAttribute('font-weight', cause.depth ? '500' : '700');
+      this.appendLabelLines(label, cause.label);
       causeGroup.appendChild(label); group.appendChild(causeGroup);
     }
 
@@ -950,10 +977,11 @@ export class SVGRenderer {
     box.setAttribute('fill', this.theme.colors.nodeFill); box.setAttribute('stroke', this.theme.colors.nodeStroke); box.setAttribute('stroke-width', '2');
     effect.appendChild(box);
     const effectLabel = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-    effectLabel.textContent = chart.effect; effectLabel.setAttribute('x', String(bounds.x + bounds.width / 2));
+    effectLabel.setAttribute('x', String(bounds.x + bounds.width / 2));
     effectLabel.setAttribute('y', String(bounds.y + bounds.height / 2)); effectLabel.setAttribute('text-anchor', 'middle');
     effectLabel.setAttribute('dominant-baseline', 'middle'); effectLabel.setAttribute('fill', this.theme.colors.nodeText);
     effectLabel.setAttribute('font-family', this.theme.fontFamily); effectLabel.setAttribute('font-size', String(this.theme.fontSize)); effectLabel.setAttribute('font-weight', '700');
+    this.appendLabelLines(effectLabel, chart.effect);
     effect.appendChild(effectLabel); group.appendChild(effect);
     svg.appendChild(group);
   }
@@ -1014,12 +1042,12 @@ export class SVGRenderer {
       } else {
         const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); rect.setAttribute('x', String(component.center.x - 48)); rect.setAttribute('y', String(component.center.y - 16)); rect.setAttribute('width', '96'); rect.setAttribute('height', '32'); rect.setAttribute('rx', String(Math.min(this.theme.nodeBorderRadius, 8))); rect.setAttribute('fill', this.theme.colors.nodeFill); rect.setAttribute('stroke', this.theme.colors.nodeStroke); rect.setAttribute('stroke-width', '1.5'); item.appendChild(rect);
       }
-      const label = document.createElementNS('http://www.w3.org/2000/svg', 'text'); label.classList.add('wardley-component-label'); label.textContent = component.label;
-      label.setAttribute('x', String(component.center.x)); label.setAttribute('y', String(component.center.y + (component.anchor ? -13 : 5))); label.setAttribute('text-anchor', 'middle'); label.setAttribute('fill', this.theme.colors.nodeText); label.setAttribute('font-family', this.theme.fontFamily); label.setAttribute('font-size', String(Math.max(10, this.theme.fontSize - 1))); label.setAttribute('font-weight', component.anchor ? '700' : '600'); item.appendChild(label); group.appendChild(item);
+      const label = document.createElementNS('http://www.w3.org/2000/svg', 'text'); label.classList.add('wardley-component-label');
+      label.setAttribute('x', String(component.center.x)); label.setAttribute('y', String(component.center.y + (component.anchor ? -13 : 5))); label.setAttribute('text-anchor', 'middle'); label.setAttribute('fill', this.theme.colors.nodeText); label.setAttribute('font-family', this.theme.fontFamily); label.setAttribute('font-size', String(Math.max(10, this.theme.fontSize - 1))); label.setAttribute('font-weight', component.anchor ? '700' : '600'); this.appendLabelLines(label, component.label); item.appendChild(label); group.appendChild(item);
     }
     if (chart.title) {
-      const title = document.createElementNS('http://www.w3.org/2000/svg', 'text'); title.classList.add('wardley-title'); title.textContent = chart.title;
-      title.setAttribute('x', String(chart.plot.x)); title.setAttribute('y', String(chart.plot.y - 20)); title.setAttribute('fill', this.theme.colors.nodeText); title.setAttribute('font-family', this.theme.fontFamily); title.setAttribute('font-size', String(this.theme.fontSize + 4)); title.setAttribute('font-weight', '700'); group.appendChild(title);
+      const title = document.createElementNS('http://www.w3.org/2000/svg', 'text'); title.classList.add('wardley-title');
+      title.setAttribute('x', String(chart.plot.x)); title.setAttribute('y', String(chart.plot.y - 20)); title.setAttribute('fill', this.theme.colors.nodeText); title.setAttribute('font-family', this.theme.fontFamily); title.setAttribute('font-size', String(this.theme.fontSize + 4)); title.setAttribute('font-weight', '700'); this.appendLabelLines(title, chart.title); group.appendChild(title);
     }
     svg.appendChild(group);
   }
@@ -1052,10 +1080,11 @@ export class SVGRenderer {
       background.setAttribute('stroke', this.theme.colors.subgraphStroke); background.setAttribute('stroke-width', '1.25');
       laneGroup.appendChild(background);
       const header = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-      header.classList.add('swimlane-header'); header.textContent = lane.label;
+      header.classList.add('swimlane-header');
       header.setAttribute('x', String(lane.bounds.x + 16)); header.setAttribute('y', String(lane.bounds.y + 23));
       header.setAttribute('fill', this.theme.colors.nodeText); header.setAttribute('font-family', this.theme.fontFamily);
       header.setAttribute('font-size', String(Math.max(11, this.theme.fontSize - 1))); header.setAttribute('font-weight', '700');
+      this.appendLabelLines(header, lane.label);
       laneGroup.appendChild(header); group.appendChild(laneGroup);
     });
     svg.appendChild(group);
@@ -1231,7 +1260,7 @@ export class SVGRenderer {
     text.setAttribute('fill', fill);
     text.setAttribute('font-family', this.theme.fontFamily);
     text.setAttribute('font-size', String(size));
-    this.setTextLines(text, [value], { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }, size);
+    this.setTextLines(text, value.split('\n'), { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }, size);
     group.appendChild(text);
   }
 
@@ -2018,6 +2047,31 @@ export class SVGRenderer {
       const tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
       tspan.setAttribute('x', String(center.x));
       tspan.setAttribute('y', String(firstLineY + index * lineHeight));
+      tspan.textContent = line;
+      text.appendChild(tspan);
+    }
+  }
+
+  /** Draws a sanitized label, splitting embedded line breaks into tspans so
+   * `<br/>`-style breaks render as real lines instead of collapsed
+   * whitespace. Position and font-size attributes must be set before calling. */
+  private appendLabelLines(text: SVGTextElement, label: string): void {
+    const lines = label.split('\n');
+    if (lines.length <= 1) {
+      text.textContent = label;
+      return;
+    }
+    const size = Number.parseFloat(text.getAttribute('font-size') ?? '') || this.theme.fontSize;
+    const step = size * 1.2;
+    const x = text.getAttribute('x') ?? '0';
+    const baseY = Number.parseFloat(text.getAttribute('y') ?? '') || 0;
+    // tspans carry absolute y, so a parent-level dy would shift only the
+    // first line; drop it — the block is centered around baseY instead.
+    text.removeAttribute('dy');
+    for (const [index, line] of lines.entries()) {
+      const tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
+      tspan.setAttribute('x', x);
+      tspan.setAttribute('y', String(baseY - ((lines.length - 1) * step) / 2 + index * step));
       tspan.textContent = line;
       text.appendChild(tspan);
     }
