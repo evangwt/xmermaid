@@ -3,6 +3,7 @@ use crate::types::{
     XySeriesKind,
 };
 use xmermaid_parser::ast::{XyChartAst, XySeriesKind as ParserXySeriesKind};
+use xmermaid_parser::Label;
 
 const MIN_CHART_WIDTH: f64 = 480.0;
 const MIN_CHART_HEIGHT: f64 = 320.0;
@@ -147,7 +148,7 @@ pub fn layout(chart: &XyChartAst, config: &LayoutConfig) -> LayoutResult {
             title: chart.title.clone(),
             plot,
             x_labels: match &chart.x_range {
-                Some((x_min, x_max)) => numeric_ticks(*x_min, *x_max),
+                Some((x_min, x_max)) => numeric_ticks(*x_min, *x_max).into_iter().map(|label| Label::sanitize(&label)).collect(),
                 _ => chart.x_labels.clone(),
             },
             y_min: chart.y_min,

@@ -241,8 +241,8 @@ fn test_parse_flowchart_with_labels() {
     match ast {
         DiagramAst::Flowchart(fc) => {
             assert_eq!(fc.direction, FlowDirection::LR);
-            assert_eq!(fc.nodes[0].label, Some("Start".to_string()));
-            assert_eq!(fc.nodes[1].label, Some("End".to_string()));
+            assert_eq!(fc.nodes[0].label.as_deref(), Some("Start"));
+            assert_eq!(fc.nodes[1].label.as_deref(), Some("End"));
         }
         _ => panic!("Expected Flowchart AST"),
     }

@@ -83,21 +83,21 @@ fn test_direction_rl() {
 fn test_shape_rect_bracket() {
     let fc = fc("graph TD\n  A[Rectangle]");
     assert_eq!(fc.nodes[0].shape, NodeShape::Rect);
-    assert_eq!(fc.nodes[0].label, Some("Rectangle".to_string()));
+    assert_eq!(fc.nodes[0].label.as_deref(), Some("Rectangle"));
 }
 
 #[test]
 fn test_shape_rounded_paren() {
     let fc = fc("graph TD\n  A(Rounded)");
     assert_eq!(fc.nodes[0].shape, NodeShape::Rounded);
-    assert_eq!(fc.nodes[0].label, Some("Rounded".to_string()));
+    assert_eq!(fc.nodes[0].label.as_deref(), Some("Rounded"));
 }
 
 #[test]
 fn test_shape_circle_double_paren() {
     let fc = fc("graph TD\n  A((Circle))");
     assert_eq!(fc.nodes[0].shape, NodeShape::Circle);
-    assert_eq!(fc.nodes[0].label, Some("Circle".to_string()));
+    assert_eq!(fc.nodes[0].label.as_deref(), Some("Circle"));
 }
 
 #[test]
@@ -125,7 +125,7 @@ fn test_shape_empty_rounded_label() {
 fn test_shape_circle_with_spaces() {
     let fc = fc("graph TD\n  A((My Circle Node))");
     assert_eq!(fc.nodes[0].shape, NodeShape::Circle);
-    assert_eq!(fc.nodes[0].label, Some("My Circle Node".to_string()));
+    assert_eq!(fc.nodes[0].label.as_deref(), Some("My Circle Node"));
 }
 
 // ─── Newly supported shapes ────────────────────────────────────
@@ -134,7 +134,7 @@ fn test_shape_circle_with_spaces() {
 fn test_shape_diamond() {
     let fc = fc("graph TD\n  A{Diamond}");
     assert_eq!(fc.nodes[0].shape, NodeShape::Diamond);
-    assert_eq!(fc.nodes[0].label, Some("Diamond".to_string()));
+    assert_eq!(fc.nodes[0].label.as_deref(), Some("Diamond"));
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn test_shape_diamond_empty_label() {
 fn test_shape_hexagon() {
     let fc = fc("graph TD\n  A{{Hexagon}}");
     assert_eq!(fc.nodes[0].shape, NodeShape::Hexagon);
-    assert_eq!(fc.nodes[0].label, Some("Hexagon".to_string()));
+    assert_eq!(fc.nodes[0].label.as_deref(), Some("Hexagon"));
 }
 
 #[test]
@@ -162,7 +162,7 @@ fn test_shape_hexagon_empty_label() {
 fn test_shape_double_circle() {
     let fc = fc("graph TD\n  A(((Double Circle)))");
     assert_eq!(fc.nodes[0].shape, NodeShape::DoubleCircle);
-    assert_eq!(fc.nodes[0].label, Some("Double Circle".to_string()));
+    assert_eq!(fc.nodes[0].label.as_deref(), Some("Double Circle"));
 }
 
 #[test]
@@ -176,28 +176,28 @@ fn test_shape_double_circle_empty_label() {
 fn test_shape_asymmetric() {
     let fc = fc("graph TD\n  A>Asymmetric]");
     assert_eq!(fc.nodes[0].shape, NodeShape::Asymmetric);
-    assert_eq!(fc.nodes[0].label, Some("Asymmetric".to_string()));
+    assert_eq!(fc.nodes[0].label.as_deref(), Some("Asymmetric"));
 }
 
 #[test]
 fn test_shape_parallelogram() {
     let fc = fc("graph TD\n  A[/Parallelogram/]");
     assert_eq!(fc.nodes[0].shape, NodeShape::Parallelogram);
-    assert_eq!(fc.nodes[0].label, Some("Parallelogram".to_string()));
+    assert_eq!(fc.nodes[0].label.as_deref(), Some("Parallelogram"));
 }
 
 #[test]
 fn test_shape_trapezoid() {
     let fc = fc("graph TD\n  A[\\Trapezoid\\]");
     assert_eq!(fc.nodes[0].shape, NodeShape::Trapezoid);
-    assert_eq!(fc.nodes[0].label, Some("Trapezoid".to_string()));
+    assert_eq!(fc.nodes[0].label.as_deref(), Some("Trapezoid"));
 }
 
 #[test]
 fn test_shape_subroutine() {
     let fc = fc("graph TD\n  A[[Subroutine]]");
     assert_eq!(fc.nodes[0].shape, NodeShape::Subroutine);
-    assert_eq!(fc.nodes[0].label, Some("Subroutine".to_string()));
+    assert_eq!(fc.nodes[0].label.as_deref(), Some("Subroutine"));
 }
 
 #[test]
@@ -456,9 +456,9 @@ fn test_chain_mixed_styles() {
 #[test]
 fn test_chain_with_labels() {
     let fc = fc("graph TD\n  A[Start]-->B[Mid]-->C[End]");
-    assert_eq!(fc.nodes[0].label, Some("Start".to_string()));
-    assert_eq!(fc.nodes[1].label, Some("Mid".to_string()));
-    assert_eq!(fc.nodes[2].label, Some("End".to_string()));
+    assert_eq!(fc.nodes[0].label.as_deref(), Some("Start"));
+    assert_eq!(fc.nodes[1].label.as_deref(), Some("Mid"));
+    assert_eq!(fc.nodes[2].label.as_deref(), Some("End"));
 }
 
 #[test]
@@ -569,31 +569,31 @@ fn test_hyphenated_node_id_is_supported() {
 #[test]
 fn test_label_with_spaces() {
     let fc = fc("graph TD\n  A[Hello World]");
-    assert_eq!(fc.nodes[0].label, Some("Hello World".to_string()));
+    assert_eq!(fc.nodes[0].label.as_deref(), Some("Hello World"));
 }
 
 #[test]
 fn test_label_with_colon() {
     let fc = fc("graph TD\n  A[Status: Active]");
-    assert_eq!(fc.nodes[0].label, Some("Status: Active".to_string()));
+    assert_eq!(fc.nodes[0].label.as_deref(), Some("Status: Active"));
 }
 
 #[test]
 fn test_label_with_equals() {
     let fc = fc("graph TD\n  A[x=1]");
-    assert_eq!(fc.nodes[0].label, Some("x=1".to_string()));
+    assert_eq!(fc.nodes[0].label.as_deref(), Some("x=1"));
 }
 
 #[test]
 fn test_label_with_numbers() {
     let fc = fc("graph TD\n  A[Step 123]");
-    assert_eq!(fc.nodes[0].label, Some("Step 123".to_string()));
+    assert_eq!(fc.nodes[0].label.as_deref(), Some("Step 123"));
 }
 
 #[test]
 fn test_label_trimmed() {
     let fc = fc("graph TD\n  A[  padded  ]");
-    assert_eq!(fc.nodes[0].label, Some("padded".to_string()));
+    assert_eq!(fc.nodes[0].label.as_deref(), Some("padded"));
 }
 
 // ─── Falsification: special label syntax ─────────────────────────
@@ -790,7 +790,7 @@ fn test_flowchart_style_statements_accept_common_cosmetic_properties() {
 fn test_falsify_fontawesome_in_label_unsupported() {
     // A[fa:fa-car Text] — fa: parsed as regular label text
     let fc = fc("graph TD\n  A[fa:fa-car Text]");
-    assert_eq!(fc.nodes[0].label, Some("fa:fa-car Text".to_string()));
+    assert_eq!(fc.nodes[0].label.as_deref(), Some("fa:fa-car Text"));
 }
 
 // ============================================================
@@ -988,8 +988,8 @@ fn test_ci_cd_pipeline() {
     assert_eq!(fc.nodes.len(), 4);
     assert_eq!(fc.edges.len(), 3);
     assert_eq!(fc.direction, FlowDirection::LR);
-    assert_eq!(fc.nodes[0].label, Some("Code Commit".to_string()));
-    assert_eq!(fc.nodes[3].label, Some("Deploy".to_string()));
+    assert_eq!(fc.nodes[0].label.as_deref(), Some("Code Commit"));
+    assert_eq!(fc.nodes[3].label.as_deref(), Some("Deploy"));
 }
 
 #[test]
@@ -1236,7 +1236,7 @@ fn test_mindmap_diagram_basic_subset() {
 fn test_dedup_first_definition_wins() {
     let fc = fc("graph TD\n  A[First]-->B\n  A-->C");
     let a = fc.nodes.iter().find(|n| n.id == "A").unwrap();
-    assert_eq!(a.label, Some("First".to_string()));
+    assert_eq!(a.label.as_deref(), Some("First"));
 }
 
 #[test]

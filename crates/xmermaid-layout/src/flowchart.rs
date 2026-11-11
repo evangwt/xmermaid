@@ -14,6 +14,7 @@ use crate::types::{
     LayoutSubgraphBox, NodeShape, Point,
 };
 use xmermaid_parser::ast::{EdgeMarker as ParserEdgeMarker,EdgeStyle as ParserEdgeStyle, FlowchartAst, NodeShape as ParserNodeShape};
+use xmermaid_parser::Label;
 
 const GEOMETRY_VERSION: u8 = 2;
 const DEFAULT_NODE_FONT_SIZE: f64 = 14.0;
@@ -291,8 +292,8 @@ fn cylinder_boundary_point(center: Point, toward: Point, bounds: Bounds) -> Poin
     rectangle_boundary_point(center, toward, bounds)
 }
 
-fn effective_label(node: &xmermaid_parser::ast::Node) -> String {
-    node.label.clone().unwrap_or_else(|| node.id.clone())
+fn effective_label(node: &xmermaid_parser::ast::Node) -> Label {
+    node.label.clone().unwrap_or_else(|| Label::sanitize(&node.id))
 }
 
 fn wrap_label(label: &str) -> Vec<String> {
@@ -550,7 +551,7 @@ pub fn layout(fc: &FlowchartAst, config: &LayoutConfig) -> LayoutResult {
         .map(|(i, &id)| (id, i))
         .collect();
     let node_shapes: Vec<NodeShape> = fc.nodes.iter().map(|node| map_shape(&node.shape)).collect();
-    let node_labels: Vec<String> = fc.nodes.iter().map(effective_label).collect();
+    let node_labels: Vec<Label> = fc.nodes.iter().map(effective_label).collect();
     let node_label_lines: Vec<Vec<String>> = node_labels.iter().map(|label| wrap_label(label)).collect();
     let node_sizes: Vec<(f64, f64)> = node_label_lines
         .iter()
@@ -1211,7 +1212,7 @@ fn finalize_flowchart_result(
                         center: Point { x: bounds.x + bounds.width / 2.0, y: bounds.y + bounds.height / 2.0 },
                         bounds: *bounds,
                         shape: NodeShape::Rectangle,
-                        label: String::new(),
+                        label: Label::default(),
                         label_lines: vec![],
                         style: None,
                         hidden: true,
@@ -1333,7 +1334,7 @@ fn layout_subgraph_boxes(
         }
         if min_x.is_finite() {
             boxes.push(LayoutSubgraphBox {
-                id: subgraph.id.clone().unwrap_or_else(|| subgraph.title.clone()),
+                id: subgraph.id.clone().unwrap_or_else(|| subgraph.title.as_str().to_string()),
                 label: subgraph.title.clone(),
                 bounds: Bounds {
                     x: min_x - CONTAINER_PADDING,

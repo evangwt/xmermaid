@@ -126,7 +126,7 @@ fn test_parse_circle_shape() {
     match ast {
         DiagramAst::Flowchart(fc) => {
             assert_eq!(fc.nodes[0].shape, NodeShape::Circle);
-            assert_eq!(fc.nodes[0].label, Some("circle".to_string()));
+            assert_eq!(fc.nodes[0].label.as_deref(), Some("circle"));
         }
         _ => panic!("Expected Flowchart"),
     }
@@ -138,7 +138,7 @@ fn test_parse_rounded_shape_with_label() {
     match ast {
         DiagramAst::Flowchart(fc) => {
             assert_eq!(fc.nodes[0].shape, NodeShape::Rounded);
-            assert_eq!(fc.nodes[0].label, Some("rounded label".to_string()));
+            assert_eq!(fc.nodes[0].label.as_deref(), Some("rounded label"));
         }
         _ => panic!("Expected Flowchart"),
     }
@@ -243,8 +243,8 @@ fn test_parse_node_with_label_and_edge() {
     let ast = parse("graph TD\n  A[Start]-->B[End]").unwrap();
     match ast {
         DiagramAst::Flowchart(fc) => {
-            assert_eq!(fc.nodes[0].label, Some("Start".to_string()));
-            assert_eq!(fc.nodes[1].label, Some("End".to_string()));
+            assert_eq!(fc.nodes[0].label.as_deref(), Some("Start"));
+            assert_eq!(fc.nodes[1].label.as_deref(), Some("End"));
             assert_eq!(fc.edges[0].from, "A");
             assert_eq!(fc.edges[0].to, "B");
         }
@@ -258,7 +258,7 @@ fn test_parse_first_label_wins_for_dedup() {
     match ast {
         DiagramAst::Flowchart(fc) => {
             let a = fc.nodes.iter().find(|n| n.id == "A").unwrap();
-            assert_eq!(a.label, Some("Labeled".to_string()));
+            assert_eq!(a.label.as_deref(), Some("Labeled"));
         }
         _ => panic!("Expected Flowchart"),
     }
@@ -270,7 +270,7 @@ fn test_parse_target_with_label_on_edge() {
     match ast {
         DiagramAst::Flowchart(fc) => {
             let b = fc.nodes.iter().find(|n| n.id == "B").unwrap();
-            assert_eq!(b.label, Some("Target Label".to_string()));
+            assert_eq!(b.label.as_deref(), Some("Target Label"));
         }
         _ => panic!("Expected Flowchart"),
     }
@@ -384,7 +384,7 @@ fn test_parse_diamond_shape() {
     match ast {
         DiagramAst::Flowchart(fc) => {
             assert_eq!(fc.nodes[0].shape, NodeShape::Diamond);
-            assert_eq!(fc.nodes[0].label, Some("Decision".to_string()));
+            assert_eq!(fc.nodes[0].label.as_deref(), Some("Decision"));
         }
         _ => panic!("Expected Flowchart"),
     }
@@ -395,7 +395,7 @@ fn test_parse_edge_label_pipe() {
     let ast = parse("graph TD\n  A-->|my label|B").unwrap();
     match ast {
         DiagramAst::Flowchart(fc) => {
-            assert_eq!(fc.edges[0].label, Some("my label".to_string()));
+            assert_eq!(fc.edges[0].label.as_deref(), Some("my label"));
         }
         _ => panic!("Expected Flowchart"),
     }
@@ -407,8 +407,8 @@ fn test_parse_edge_label_pipe_preserves_punctuation() {
     match ast {
         DiagramAst::Flowchart(fc) => {
             assert_eq!(
-                fc.edges[0].label,
-                Some("Issue #123: high,urgent; classDef hot fill:#f00".to_string())
+                fc.edges[0].label.as_deref(),
+                Some("Issue #123: high,urgent; classDef hot fill:#f00")
             );
         }
         _ => panic!("Expected Flowchart"),

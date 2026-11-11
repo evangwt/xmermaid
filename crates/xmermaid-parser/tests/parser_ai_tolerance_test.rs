@@ -23,7 +23,8 @@ fn class_annotation(source: &str, id: &str) -> Option<String> {
             .find(|definition| definition.id == id)
             .unwrap_or_else(|| panic!("class {id} not found"))
             .annotation
-            .clone(),
+            .as_ref()
+            .map(|annotation| annotation.as_str().to_string()),
         other => panic!("expected class diagram, got {other:?}"),
     }
 }

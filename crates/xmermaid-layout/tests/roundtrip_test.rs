@@ -93,8 +93,8 @@ fn test_json_roundtrip_with_labels() {
 
     match back {
         DiagramAst::Flowchart(fc) => {
-            assert_eq!(fc.nodes[0].label, Some("Start".to_string()));
-            assert_eq!(fc.nodes[1].label, Some("End".to_string()));
+            assert_eq!(fc.nodes[0].label.as_deref(), Some("Start"));
+            assert_eq!(fc.nodes[1].label.as_deref(), Some("End"));
         }
         _ => panic!("Expected Flowchart"),
     }
@@ -298,7 +298,7 @@ fn test_error_propagation_invalid_dsl() {
 fn test_sequence_without_messages_positions_participants() {
     let ast = DiagramAst::Sequence(xmermaid_parser::ast::SequenceAst {
         participants: vec![xmermaid_parser::ast::SequenceParticipant {
-            id: "A".to_string(), label: "A".to_string(), kind: xmermaid_parser::ast::SequenceParticipantKind::Participant,
+            id: "A".to_string(), label: xmermaid_parser::Label::sanitize("A"), kind: xmermaid_parser::ast::SequenceParticipantKind::Participant,
         }],
         messages: vec![],
         events: vec![],

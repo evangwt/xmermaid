@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use xmermaid_parser::Label;
 use xmermaid_parser::ast::NodeStyle;
 
 /// Direction of flowchart layout
@@ -107,7 +108,7 @@ pub struct LayoutNode {
     pub center: Point,
     pub bounds: Bounds,
     pub shape: NodeShape,
-    pub label: String,
+    pub label: Label,
     #[serde(default)]
     pub label_lines: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -122,7 +123,7 @@ pub struct LayoutNode {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LayoutSubgraphBox {
     pub id: String,
-    pub label: String,
+    pub label: Label,
     pub bounds: Bounds,
 }
 
@@ -169,7 +170,7 @@ pub struct LayoutEdge {
     pub from: String,
     pub to: String,
     pub waypoints: Vec<Point>,
-    pub label: Option<String>,
+    pub label: Option<Label>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label_lines: Option<Vec<String>>,
     pub label_position: Option<Point>,
@@ -205,7 +206,7 @@ pub struct Dimensions {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PieSlice {
-    pub label: String,
+    pub label: Label,
     pub value: f64,
     pub start_angle: f64,
     pub end_angle: f64,
@@ -226,9 +227,9 @@ pub struct XyChartSeries {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct XyChartLayout {
-    pub title: String,
+    pub title: Label,
     pub plot: Bounds,
-    pub x_labels: Vec<String>,
+    pub x_labels: Vec<Label>,
     pub y_min: f64,
     pub y_max: f64,
     pub series: Vec<XyChartSeries>,
@@ -236,10 +237,10 @@ pub struct XyChartLayout {
     /// grows bars rightward from the value baseline.
     #[serde(default)]
     pub horizontal: bool,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub x_title: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub y_title: String,
+    #[serde(default, skip_serializing_if = "Label::is_empty")]
+    pub x_title: Label,
+    #[serde(default, skip_serializing_if = "Label::is_empty")]
+    pub y_title: Label,
     /// Tick labels for the value axis in horizontal orientation.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub value_axis_labels: Vec<String>,
@@ -270,7 +271,7 @@ pub struct SankeyLayout {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QuadrantPointLayout {
-    pub label: String,
+    pub label: Label,
     pub center: Point,
     /// Direct or class-based `radius:` style; renderer default applies when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -284,7 +285,7 @@ pub struct QuadrantPointLayout {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QuadrantChartLayout {
-    pub title: String,
+    pub title: Label,
     pub plot: Bounds,
     pub x_axis: Option<(String, String)>,
     pub y_axis: Option<(String, String)>,
@@ -294,7 +295,7 @@ pub struct QuadrantChartLayout {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BlockLayout {
     pub id: String,
-    pub label: String,
+    pub label: Label,
     pub span: usize,
     pub bounds: Bounds,
     /// Column count of a composite's nested grid; 0 for leaf cells.
@@ -312,16 +313,16 @@ pub struct BlockDiagramLayout {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KanbanTaskLayout {
     pub id: String,
-    pub label: String,
+    pub label: Label,
     /// Combined `@assigned · !priority` line drawn under the label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub subtitle: Option<String>,
+    pub subtitle: Option<Label>,
     pub bounds: Bounds,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KanbanColumnLayout {
     pub id: String,
-    pub label: String,
+    pub label: Label,
     pub header: Bounds,
     pub tasks: Vec<KanbanTaskLayout>,
 }
@@ -331,7 +332,7 @@ pub struct KanbanBoardLayout {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TreemapNodeLayout {
-    pub label: String,
+    pub label: Label,
     pub value: f64,
     pub bounds: Bounds,
     pub depth: usize,
@@ -343,13 +344,13 @@ pub struct TreemapLayout {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RadarAxisLayout {
-    pub label: String,
+    pub label: Label,
     pub end: Point,
     pub label_position: Point,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RadarCurveLayout {
-    pub label: String,
+    pub label: Label,
     pub points: Vec<Point>,
 }
 /// Graticule ring shape mirrored from the parsed radar AST.
@@ -363,7 +364,7 @@ pub enum RadarGraticuleShape {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RadarLayout {
-    pub title: String,
+    pub title: Label,
     pub center: Point,
     pub radius: f64,
     pub axes: Vec<RadarAxisLayout>,
@@ -383,36 +384,36 @@ fn default_radar_layout_ticks() -> u32 {
 pub struct PacketFieldLayout {
     pub start: u32,
     pub end: u32,
-    pub label: String,
+    pub label: Label,
     pub segments: Vec<Bounds>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PacketLayout {
-    pub title: String,
+    pub title: Label,
     pub fields: Vec<PacketFieldLayout>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VennSetLayout {
     pub id: String,
-    pub label: String,
+    pub label: Label,
     pub center: Point,
     pub radius: f64,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VennUnionLayout {
-    pub label: String,
+    pub label: Label,
     pub position: Point,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VennLayout {
-    pub title: String,
+    pub title: Label,
     pub sets: Vec<VennSetLayout>,
     pub unions: Vec<VennUnionLayout>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SwimlaneLaneLayout {
     pub id: String,
-    pub label: String,
+    pub label: Label,
     pub bounds: Bounds,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -423,7 +424,7 @@ pub struct SwimlaneLayout {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SequenceParticipantLayout {
     pub id: String,
-    pub label: String,
+    pub label: Label,
     pub kind: String,
     pub header: Bounds,
 }
@@ -440,8 +441,8 @@ pub struct SequenceLifelineLayout {
 /// A `box ... end` participant group frame.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SequenceBoxLayout {
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub label: String,
+    #[serde(default, skip_serializing_if = "Label::is_empty")]
+    pub label: Label,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
     pub bounds: Bounds,
@@ -453,7 +454,7 @@ pub struct SequenceMessageLayout {
     pub from_x: f64,
     pub to_x: f64,
     pub y: f64,
-    pub label: String,
+    pub label: Label,
     pub label_position: Point,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub self_width: Option<f64>,
@@ -477,7 +478,7 @@ pub struct SequenceNoteLayout {
     pub placement: SequenceNotePlacementLayout,
     pub participants: Vec<String>,
     pub bounds: Bounds,
-    pub text: String,
+    pub text: Label,
     #[serde(default)]
     pub lines: Vec<String>,
 }
@@ -488,13 +489,13 @@ pub struct SequenceActivationLayout {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SequenceBlockDividerLayout {
-    pub label: String,
+    pub label: Label,
     pub y: f64,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SequenceBlockLayout {
     pub kind: String,
-    pub label: String,
+    pub label: Label,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
     pub bounds: Bounds,
@@ -513,7 +514,7 @@ pub struct SequenceLayout {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IshikawaCauseLayout {
-    pub label: String,
+    pub label: Label,
     pub parent: Option<String>,
     pub depth: usize,
     pub branch_anchor: Point,
@@ -521,7 +522,7 @@ pub struct IshikawaCauseLayout {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IshikawaLayout {
-    pub effect: String,
+    pub effect: Label,
     pub effect_bounds: Bounds,
     pub spine_start: Point,
     pub spine_end: Point,
@@ -530,7 +531,7 @@ pub struct IshikawaLayout {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WardleyComponentLayout {
     pub id: String,
-    pub label: String,
+    pub label: Label,
     pub center: Point,
     pub anchor: bool,
 }
@@ -541,7 +542,7 @@ pub struct WardleyDependencyLayout {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WardleyLayout {
-    pub title: String,
+    pub title: Label,
     pub plot: Bounds,
     pub components: Vec<WardleyComponentLayout>,
     pub dependencies: Vec<WardleyDependencyLayout>,
@@ -555,16 +556,16 @@ pub struct WardleyEvolutionLayout {
     pub to: Point,
     /// Sanitized `Evolved Label` text, drawn above the arrow midpoint.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
+    pub label: Option<Label>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CynefinItemLayout {
-    pub label: String,
+    pub label: Label,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CynefinDomainLayout {
     pub id: String,
-    pub label: String,
+    pub label: Label,
     pub bounds: Bounds,
     pub items: Vec<CynefinItemLayout>,
 }
@@ -572,11 +573,11 @@ pub struct CynefinDomainLayout {
 pub struct CynefinTransitionLayout {
     pub from: String,
     pub to: String,
-    pub label: String,
+    pub label: Label,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CynefinLayout {
-    pub title: String,
+    pub title: Label,
     pub domains: Vec<CynefinDomainLayout>,
     pub transitions: Vec<CynefinTransitionLayout>,
 }
@@ -592,7 +593,7 @@ pub struct LayoutResult {
     #[serde(default)]
     pub pie_slices: Vec<PieSlice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pie_title: Option<String>,
+    pub pie_title: Option<Label>,
     /// Render the slice value table next to the pie.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pie_show_data: bool,

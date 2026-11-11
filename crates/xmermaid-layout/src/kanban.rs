@@ -1,5 +1,6 @@
 use crate::types::{Bounds, Dimensions, KanbanBoardLayout, KanbanColumnLayout, KanbanTaskLayout, LayoutConfig, LayoutResult};
 use xmermaid_parser::ast::{KanbanAst, KanbanColumn, KanbanTask};
+use xmermaid_parser::Label;
 
 const COLUMN_WIDTH: f64 = 220.0;
 const HEADER_HEIGHT: f64 = 46.0;
@@ -29,7 +30,7 @@ pub fn layout(board: &KanbanAst, config: &LayoutConfig) -> LayoutResult {
             let layout_task = KanbanTaskLayout {
                 id: task.id.clone(),
                 label: match &task.ticket {
-                    Some(ticket) => format!("{} (#{}", task.label.trim_end(), ticket),
+                    Some(ticket) => Label::join(&[task.label.clone(), Label::sanitize(&format!("(#{}", ticket))], " "),
                     None => task.label.clone(),
                 },
                 subtitle: task.subtitle.clone(),

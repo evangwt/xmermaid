@@ -141,7 +141,7 @@ fn test_compute_layout_sequence_participants() {
     let ast = DiagramAst::Sequence(xmermaid_parser::ast::SequenceAst {
         participants: vec![xmermaid_parser::ast::SequenceParticipant {
             id: "A".to_string(),
-            label: "A".to_string(),
+            label: xmermaid_parser::Label::sanitize("A"),
             kind: xmermaid_parser::ast::SequenceParticipantKind::Participant,
         }],
         messages: vec![],

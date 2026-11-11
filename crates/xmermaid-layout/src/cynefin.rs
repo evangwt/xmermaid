@@ -1,5 +1,6 @@
 use crate::types::{Bounds, CynefinDomainLayout, CynefinItemLayout, CynefinLayout, CynefinTransitionLayout, Dimensions, LayoutConfig, LayoutResult};
 use xmermaid_parser::ast::CynefinAst;
+use xmermaid_parser::Label;
 
 const WIDTH: f64 = 900.0;
 const HEIGHT: f64 = 620.0;
@@ -26,7 +27,7 @@ pub fn layout(diagram: &CynefinAst, config: &LayoutConfig) -> LayoutResult {
     let domains = diagram.domains.iter().map(|domain| {
         let bounds = domain_bounds(&domain.id);
         let items = domain.items.iter().map(|label| CynefinItemLayout { label: label.clone() }).collect();
-        CynefinDomainLayout { id: domain.id.clone(), label: title_case(&domain.id), bounds, items }
+        CynefinDomainLayout { id: domain.id.clone(), label: Label::sanitize(&title_case(&domain.id)), bounds, items }
     }).collect();
     let transitions = diagram.transitions.iter().map(|transition| CynefinTransitionLayout {
         from: transition.from.clone(), to: transition.to.clone(), label: transition.label.clone(),

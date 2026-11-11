@@ -1,5 +1,6 @@
 use crate::types::{Bounds, Dimensions, EdgeStyle, LayoutConfig, LayoutEdge, LayoutNode, LayoutResult, NodeShape, Point, SwimlaneLaneLayout, SwimlaneLayout};
 use xmermaid_parser::ast::{EventFrame, EventModelingAst};
+use xmermaid_parser::Label;
 
 const HEADER_HEIGHT: f64 = 34.0;
 const LANE_HEIGHT: f64 = 116.0;
@@ -27,7 +28,7 @@ pub fn layout(diagram: &EventModelingAst, config: &LayoutConfig) -> LayoutResult
     for (index, (id, label)) in LANES.iter().enumerate() {
         lanes.push(SwimlaneLaneLayout {
             id: (*id).to_string(),
-            label: (*label).to_string(),
+            label: Label::sanitize(label),
             bounds: Bounds { x: config.padding, y: config.padding + index as f64 * (LANE_HEIGHT + LANE_GAP), width: lane_width, height: LANE_HEIGHT },
         });
     }
@@ -38,14 +39,16 @@ pub fn layout(diagram: &EventModelingAst, config: &LayoutConfig) -> LayoutResult
             x: config.padding * 2.0 + config.node_width / 2.0 + index as f64 * column_width,
             y: lane.bounds.y + HEADER_HEIGHT + (LANE_HEIGHT - HEADER_HEIGHT) / 2.0,
         };
+        let label = Label::join(&[Label::sanitize(&format!("{} ·", frame.id)), frame.entity.clone()], " ");
+        let label_lines = label.split('\n').map(ToString::to_string).collect();
         LayoutNode {
            hidden: false,
             id: format!("frame-{}", frame.id),
             center,
             bounds: Bounds::from_center(center, config.node_width, config.node_height),
             shape: NodeShape::RoundedRect,
-            label: format!("{} · {}", frame.id, frame.entity),
-            label_lines: format!("{} · {}", frame.id, frame.entity).split('\n').map(ToString::to_string).collect(),
+            label,
+            label_lines,
             style: None,
         }
     }).collect::<Vec<_>>();

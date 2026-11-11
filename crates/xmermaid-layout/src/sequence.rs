@@ -11,6 +11,7 @@ use xmermaid_parser::ast::{
     SequenceAst, SequenceBlockKind, SequenceEvent, SequenceMessageEnd, SequenceMessageLineStyle,
     SequenceNotePlacement, SequenceParticipantKind,
 };
+use xmermaid_parser::Label;
 
 const HEADER_HEIGHT: f64 = 44.0;
 const ROW_HEIGHT: f64 = 54.0;
@@ -642,12 +643,12 @@ struct OpenActivation {
 
 struct OpenBlock {
     kind: SequenceBlockKind,
-    label: String,
+    label: Label,
     color: Option<String>,
     start_y: f64,
     depth: usize,
     dividers: Vec<SequenceBlockDividerLayout>,
-    labels: Vec<String>,
+    labels: Vec<Label>,
     content_left: Option<f64>,
     content_right: Option<f64>,
 }

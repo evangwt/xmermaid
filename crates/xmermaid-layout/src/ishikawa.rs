@@ -27,7 +27,7 @@ pub fn layout(diagram: &IshikawaAst, config: &LayoutConfig) -> LayoutResult {
             let step = (spine_start.y - parent_position.y).signum() * 42.0;
             (parent_position, Point { x: parent_position.x - 68.0, y: parent_position.y + step })
         };
-        positions.insert(cause.label.clone(), position);
+        positions.insert(cause.label.as_str().to_string(), position);
         causes.push(IshikawaCauseLayout {
             label: cause.label.clone(), parent: cause.parent.clone(), depth: cause.depth, branch_anchor, position,
         });

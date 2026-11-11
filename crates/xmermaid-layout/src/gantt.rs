@@ -1,6 +1,7 @@
 use crate::{flowchart::label_size, types::{Bounds, Dimensions, LayoutConfig, LayoutNode, LayoutResult, NodeShape, Point}};
 use xmermaid_parser::ast::NodeStyle;
 use xmermaid_parser::ast::{GanttAst, GanttStart, GanttTask, GanttTaskState};
+use xmermaid_parser::Label;
 
 const DAY_WIDTH: f64 = 40.0;
 const ROW_HEIGHT: f64 = 70.0;
@@ -35,7 +36,7 @@ pub fn layout(gantt: &GanttAst, config: &LayoutConfig) -> LayoutResult {
     let title_offset = title_lines as f64 * TITLE_HEIGHT;
     let mut width: f64 = config.padding * 2.0;
     let nodes = gantt.tasks.iter().enumerate().map(|(index, task)| {
-        let label = if task.section.is_empty() { task.label.clone() } else { format!("{} · {}", task.section, task.label) };
+        let label = if task.section.is_empty() { task.label.clone() } else { Label::join(&[task.section.clone(), task.label.clone()], " · ") };
         let label_lines: Vec<String> = label.split('\n').map(ToString::to_string).collect();
         let (label_width, _) = label_size(&label_lines, 14.0, 18.0, 28.0, 20.0);
         let length = task_length_days(gantt, task);
@@ -105,7 +106,7 @@ fn task_length_days(gantt: &GanttAst, task: &GanttTask) -> f64 {
                 if let Some(dependency) = gantt
                     .tasks
                     .iter()
-                    .find(|candidate| &candidate.id == task_id || &candidate.label == task_id)
+                    .find(|candidate| &candidate.id == task_id || candidate.label.as_str() == task_id)
                 {
                     let offset = task_offset(gantt, &dependency.start, &mut Vec::new());
                     earliest = earliest.min(offset as i64);
@@ -150,7 +151,7 @@ fn task_offset(gantt: &GanttAst, start: &GanttStart, visiting: &mut Vec<String>)
                 let dependency = gantt
                     .tasks
                     .iter()
-                    .find(|candidate| &candidate.id == needle || &candidate.label == needle);
+                    .find(|candidate| &candidate.id == needle || candidate.label == needle);
                 let Some(dependency) = dependency else {
                     continue;
                 };
