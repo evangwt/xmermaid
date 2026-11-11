@@ -157,6 +157,15 @@ describe('br line breaks render as tspans across every family', () => {
     for (let i = 1; i < cards.length; i++) {
       expect(cards[i]!.y, `kanban card ${i} overlaps card ${i - 1}`).toBeGreaterThanOrEqual(cards[i - 1]!.y + cards[i - 1]!.h - 0.01);
     }
+    // The subtitle sits inside the taller meta card. The previous
+    // attribute-reading painter was handed no y attribute here and silently
+    // defaulted to 0, painting the label outside the viewBox.
+    const subtitleLabel = svg.querySelector('.kanban-task-subtitle-label')!;
+    const subtitleY = Number(subtitleLabel.getAttribute('y'));
+    const metaCard = cards[1]!;
+    expect(Number.isFinite(subtitleY)).toBe(true);
+    expect(subtitleY).toBeGreaterThan(metaCard.y);
+    expect(subtitleY).toBeLessThan(metaCard.y + metaCard.h);
   });
 
   it('draws wardley evolution arrows with labels and keeps them inside the plot', async () => {
