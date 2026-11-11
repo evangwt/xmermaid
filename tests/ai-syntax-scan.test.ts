@@ -103,6 +103,11 @@ const REPORT_PATH = resolve(process.cwd(), 'docs/ai-syntax-scan.md');
  * probe flips throws -> renders and a labeled-span probe joins. Corpus
  * 274 -> 275; the floor/ceiling move to the measured 249 renders / 15 throws
  * (the declared 245/19 pair had drifted from the measured 247/16).
+ *
+ * Gantt section round: section labels now take the same sanitizer as task and
+ * title labels (the gantt layout joins section + task into one visible label,
+ * so a raw <br/> leaked literal markup). The br-gantt probe now covers the
+ * section label too; corpus and thresholds stay at 275 / 249 / 15.
  */
 const RENDERS_FLOOR = 249;
 const THROWS_CEILING = 15;

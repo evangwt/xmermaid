@@ -36,13 +36,14 @@ fn swimlane_node_labels_break_lines() {
 }
 
 #[test]
-fn gantt_task_and_title_labels_break_lines() {
+fn gantt_task_title_and_section_labels_break_lines() {
     let DiagramAst::Gantt(ast) =
-        parse_as("gantt\n  title Plan<br/>BRPROBE\n  section S\n  Task<br/>BRPROBE :done, 2024-01-01, 30d")
+        parse_as("gantt\n  title Plan<br/>BRPROBE\n  section Sec<br/>BRPROBE\n  Task<br/>BRPROBE :done, 2024-01-01, 30d")
     else {
         panic!("expected gantt");
     };
     assert_broken_line(&ast.title);
+    assert_broken_line(&ast.tasks[0].section);
     assert_broken_line(&ast.tasks[0].label);
 }
 

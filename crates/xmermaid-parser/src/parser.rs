@@ -830,7 +830,7 @@ impl<'a> Parser<'a> {
                 continue;
             }
             if let Some(value) = statement.strip_prefix("section ") {
-                section = value.trim().to_string();
+                section = sanitize_label_text(value.trim());
                 continue;
             }
             if let Some(value) = statement.strip_prefix("title ") {

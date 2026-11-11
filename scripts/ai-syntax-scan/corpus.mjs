@@ -2298,9 +2298,13 @@ export const CORPUS = [
     id: 'br-gantt',
     family: 'gantt',
     category: 'labels',
-    variant: '<br/> line break inside a task name',
-    source: lines('gantt', '  section S', '    Task<br/>BRPROBE :done, 2024-01-01, 30d'),
-    mustContain: ['Task', 'BRPROBE'],
+    variant: '<br/> line break inside a task name and a section label',
+    source: lines(
+      'gantt',
+      '  section Sec<br/>BRPROBE',
+      '    Task<br/>BRPROBE :done, 2024-01-01, 30d',
+    ),
+    mustContain: ['Task', 'Sec', 'BRPROBE'],
     mustNotContain: ['<br'],
   },
   {

@@ -1,6 +1,6 @@
 # AI-emitted Mermaid syntax — renderer gap scan
 
-- Generated: 2026-11-11T21:08:55.373Z
+- Generated: 2026-11-11T22:06:25.175Z
 - Renderer: `@evangwt/xmermaid@0.4.3` (Mermaid compatibility target 11.16.0)
 - Corpus: 275 probes across 30/30 documented families
 - Reproduce: `npx vitest run tests/ai-syntax-scan.test.ts`
@@ -420,7 +420,7 @@ also scanned for unescaped executable tags.
 | br-state | state | labels | <br/> line break inside a state alias description | renders | texts=2 |
 | br-er | er | labels | <br/> line break inside a relationship label | renders | texts=3 |
 | br-user-journey | user-journey | labels | <br/> line break inside a task label | renders | texts=1 |
-| br-gantt | gantt | labels | <br/> line break inside a task name | renders | texts=1 |
+| br-gantt | gantt | labels | <br/> line break inside a task name and a section label | renders | texts=1 |
 | br-pie | pie | labels | <br/> line break inside a slice label | renders | texts=2 |
 | br-quadrant | quadrant | labels | <br/> line break inside a point label | renders | texts=1 |
 | br-requirement | requirement | labels | <br/> line break inside a requirement text | renders | texts=1 |

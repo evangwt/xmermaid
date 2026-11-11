@@ -21,7 +21,7 @@ const CASES: Record<string, { source: string; labelContains: string[] }> = {
     labelContains: ['Report', 'BRPROBE'],
   },
   gantt: {
-    source: 'gantt\n  title Plan<br/>BRPROBE\n  section S\n  Task<br/>BRPROBE :done, 2024-01-01, 30d',
+    source: 'gantt\n  title Plan<br/>BRPROBE\n  section Sec<br/>BRPROBE\n  Task<br/>BRPROBE :done, 2024-01-01, 30d',
     labelContains: ['Task', 'BRPROBE'],
   },
   pie: {
