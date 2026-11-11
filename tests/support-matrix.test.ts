@@ -284,6 +284,11 @@ describe('support matrix production contract', () => {
       status: 'partial',
       unsupportedFeatures: [],
     });
+    expect(analyzeSupport('block-beta\n  block:group\n    A\n  end')).toMatchObject({
+      diagramType: 'block',
+      status: 'partial',
+      unsupportedFeatures: [],
+    });
     expect(analyzeSupport('kanban\n  todo[To do]\n    write[Write documentation]\n  done[Done]')).toMatchObject({
       diagramType: 'kanban',
       status: 'partial',
@@ -536,8 +541,13 @@ describe('support matrix production contract', () => {
     });
   });
 
-  it('keeps nested and styled block syntax outside the native grid subset', () => {
-    expect(analyzeSupport('block-beta\n  columns 2\n  A["One"] B\n  block:group\n  class A important')).toMatchObject({
+  it('accepts nested composites while keeping styling and custom shapes outside the native grid subset', () => {
+    expect(analyzeSupport('block-beta\n  columns 2\n  block:group:2\n    columns 2\n    A["One"] B\n  end\n  C')).toMatchObject({
+      diagramType: 'block',
+      status: 'partial',
+      unsupportedFeatures: [],
+    });
+    expect(analyzeSupport('block-beta\n  columns 2\n  A["One"] B\n  style B fill:#969')).toMatchObject({
       diagramType: 'block',
       status: 'partial',
       unsupportedFeatures: expect.arrayContaining([
@@ -952,6 +962,7 @@ const SUPPORT_RENDER_SAMPLES: Record<string, string> = {
 
   // block
   'block::block.grid': 'block-beta\n  columns 3\n  A B C',
+  'block::block.nested': 'block-beta\n  columns 2\n  block:group:2\n    columns 2\n    A B\n  end\n  C\n  group --> C',
   'block::block.relationship': 'block-beta\n  A\n  B\n  A --> B',
 
   // kanban

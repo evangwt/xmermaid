@@ -97,9 +97,15 @@ const REPORT_PATH = resolve(process.cwd(), 'docs/ai-syntax-scan.md');
  * unknown keys warn without blocking; the metadata probe flips throws ->
  * renders and an unknown-key probe joins: corpus 273 -> 275,
  * RENDERS_FLOOR 243 -> 245.
+ *
+ * Block nesting round: named/anonymous composite blocks (`block:id ... end`)
+ * lay out their own nested grids and render as framed containers; the nested
+ * probe flips throws -> renders and a labeled-span probe joins. Corpus
+ * 274 -> 275; the floor/ceiling move to the measured 249 renders / 15 throws
+ * (the declared 245/19 pair had drifted from the measured 247/16).
  */
-const RENDERS_FLOOR = 245;
-const THROWS_CEILING = 19;
+const RENDERS_FLOOR = 249;
+const THROWS_CEILING = 15;
 const SILENT_DROP_CEILING = 0;
 const LITERAL_MARKUP_CEILING = 0;
 

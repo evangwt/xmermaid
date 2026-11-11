@@ -1380,9 +1380,25 @@ export const CORPUS = [
     id: 'block-nested',
     family: 'block',
     category: 'family-specific',
-    variant: 'nested block (documented unsupported)',
+    variant: 'nested composite block (block:g ... end)',
     source: lines('block-beta', '  block:g', '    A', '  end'),
-    expect: 'throws',
+    mustContain: ['A'],
+  },
+  {
+    id: 'block-nested-labeled',
+    family: 'block',
+    category: 'family-specific',
+    variant: 'labeled composite block with a span and nested columns',
+    source: lines(
+      'block-beta',
+      '  columns 2',
+      '  block:group["Backend"]:2',
+      '    columns 2',
+      '    A B',
+      '  end',
+      '  C',
+    ),
+    mustContain: ['Backend', 'A'],
   },
 
   // =========================================================================

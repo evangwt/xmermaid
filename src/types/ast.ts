@@ -424,6 +424,10 @@ export interface BlockAstBlock {
   span: number;
   row: number;
   column: number;
+  /** Nested cells of a composite block (`block:id ... end`); absent on leaves. */
+  children?: BlockAstBlock[];
+  /** Column count of a composite block's nested grid; absent on leaves. */
+  columns?: number;
 }
 
 export interface BlockAstRelationship {

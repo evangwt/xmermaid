@@ -297,6 +297,12 @@ pub struct BlockLayout {
     pub label: String,
     pub span: usize,
     pub bounds: Bounds,
+    /// Column count of a composite's nested grid; 0 for leaf cells.
+    #[serde(default, skip_serializing_if = "is_zero_usize")]
+    pub columns: usize,
+    /// Nested cells of a composite block; empty for leaf cells.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<BlockLayout>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BlockDiagramLayout {
@@ -618,4 +624,8 @@ pub struct LayoutResult {
     pub wardley: Option<WardleyLayout>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cynefin: Option<CynefinLayout>,
+}
+
+fn is_zero_usize(value: &usize) -> bool {
+    *value == 0
 }

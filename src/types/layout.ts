@@ -165,6 +165,10 @@ export interface BlockLayout {
   label: string;
   span: number;
   bounds: Bounds;
+  /** Column count of a composite block's nested grid; absent on leaves. */
+  columns?: number;
+  /** Nested cells of a composite block; absent on leaves. */
+  children?: BlockLayout[];
 }
 
 export interface BlockDiagramLayout {

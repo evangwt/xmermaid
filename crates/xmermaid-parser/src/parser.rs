@@ -1648,54 +1648,32 @@ impl<'a> Parser<'a> {
         if !matches!(lines.next(), Some("block") | Some("block-beta")) {
             return Err(ParseError::UnexpectedToken("Block diagrams must start with block or block-beta.".to_string()));
         }
-        let mut columns = 1_usize;
-        let mut columns_seen = false;
-        let mut blocks = Vec::new();
+        // Each remaining line is one grid row or one statement. Composite
+        // blocks consume their nested document (through the matching `end`),
+        // so the cursor is threaded through the recursion instead of a plain
+        // line iterator.
+        let statements = lines.collect::<Vec<_>>();
+        let mut cursor = 0_usize;
         let mut relationships = Vec::new();
-        let mut row = 0_usize;
-        for statement in lines {
-            if let Some(value) = statement.strip_prefix("columns ") {
-                if columns_seen || !blocks.is_empty() || !relationships.is_empty() {
-                    return Err(ParseError::UnexpectedToken("Block diagrams allow one columns declaration before blocks.".to_string()));
-                }
-                columns = value.trim().parse::<usize>().ok().filter(|value| *value > 0)
-                    .ok_or_else(|| ParseError::UnexpectedToken(format!("Block columns must be a positive integer: {}", statement)))?;
-                columns_seen = true;
-                continue;
-            }
-            if statement.contains("-->") || statement.contains("--") {
-                relationships.push(parse_block_relationship(statement)?);
-                continue;
-            }
-            let mut column = 0_usize;
-            let cells = split_block_cells(statement)?;
-            if cells.is_empty() {
-                return Err(ParseError::UnexpectedToken("Block rows cannot be empty.".to_string()));
-            }
-            for cell in cells {
-                let (id, label, span, is_space) = parse_block_cell(&cell)?;
-                if column + span > columns {
-                    return Err(ParseError::UnexpectedToken(format!("Block row exceeds {} columns: {}", columns, statement)));
-                }
-                if !is_space {
-                    if blocks.iter().any(|known: &Block| known.id == id) {
-                        return Err(ParseError::UnexpectedToken(format!("Duplicate block id: {}", id)));
-                    }
-                    blocks.push(Block { id, label, span, row, column });
-                }
-                column += span;
-            }
-            row += 1;
+        let grid = parse_block_grid(&statements, &mut cursor, &mut relationships, false)?;
+        if cursor < statements.len() {
+            return Err(ParseError::UnexpectedToken(
+                "Block diagrams cannot contain 'end' without an open nested block.".to_string(),
+            ));
         }
-        if blocks.is_empty() { return Err(ParseError::EmptyInput); }
+        if grid.blocks.is_empty() {
+            return Err(ParseError::EmptyInput);
+        }
+        let mut declared_ids = Vec::new();
+        collect_block_ids(&grid.blocks, &mut declared_ids)?;
         for relationship in &relationships {
-            if !blocks.iter().any(|block| block.id == relationship.from)
-                || !blocks.iter().any(|block| block.id == relationship.to)
+            if !declared_ids.iter().any(|id| id == &relationship.from)
+                || !declared_ids.iter().any(|id| id == &relationship.to)
             {
                 return Err(ParseError::UnexpectedToken(format!("Block relationships require declared blocks: {} --> {}", relationship.from, relationship.to)));
             }
         }
-        Ok(DiagramAst::Block(BlockAst { columns, blocks, relationships }))
+        Ok(DiagramAst::Block(BlockAst { columns: grid.columns, blocks: grid.blocks, relationships }))
     }
 
     fn parse_treemap(&self) -> Result<DiagramAst, ParseError> {
@@ -5209,6 +5187,224 @@ fn parse_block_relationship(statement: &str) -> Result<BlockRelationship, ParseE
         return Err(ParseError::UnexpectedToken(format!("Block relationships require declared block identifiers: {}", statement)));
     }
     Ok(BlockRelationship { from: from.to_string(), to: to.to_string(), arrow_at_target })
+}
+
+struct ParsedBlockGrid {
+    columns: usize,
+    blocks: Vec<Block>,
+}
+
+struct ParsedBlockComposite {
+    id: String,
+    label: String,
+    span: usize,
+}
+
+/// Parse one block grid: the root document, or a composite's nested document.
+///
+/// Every source line is one grid row (the subset's existing row model), and
+/// `columns N` may appear once before any block. When it is omitted the widest
+/// row defines the grid width, which is how Mermaid's auto-columns reach a
+/// diagram that does not name a column count. Composite blocks consume their
+/// nested document through the matching `end` and occupy one cell in this
+/// grid; a composite line must be the only statement on its line.
+fn parse_block_grid(
+    statements: &[&str],
+    cursor: &mut usize,
+    relationships: &mut Vec<BlockRelationship>,
+    nested: bool,
+) -> Result<ParsedBlockGrid, ParseError> {
+    let mut declared_columns: Option<usize> = None;
+    let mut blocks: Vec<Block> = Vec::new();
+    let mut row = 0_usize;
+    let mut widest_row = 0_usize;
+    loop {
+        let Some(statement) = statements.get(*cursor).copied() else {
+            if nested {
+                return Err(ParseError::UnexpectedToken(
+                    "Nested blocks must be closed with 'end'.".to_string(),
+                ));
+            }
+            break;
+        };
+        *cursor += 1;
+        if statement == "end" {
+            if nested {
+                break;
+            }
+            return Err(ParseError::UnexpectedToken(
+                "Block diagrams cannot contain 'end' without an open nested block.".to_string(),
+            ));
+        }
+        if let Some(value) = statement.strip_prefix("columns ") {
+            if declared_columns.is_some() || !blocks.is_empty() {
+                return Err(ParseError::UnexpectedToken(
+                    "Block diagrams allow one columns declaration before blocks.".to_string(),
+                ));
+            }
+            let parsed = value
+                .trim()
+                .parse::<usize>()
+                .ok()
+                .filter(|value| *value > 0)
+                .ok_or_else(|| {
+                    ParseError::UnexpectedToken(format!(
+                        "Block columns must be a positive integer: {}",
+                        statement
+                    ))
+                })?;
+            declared_columns = Some(parsed);
+            continue;
+        }
+        if statement == "block" || statement.starts_with("block:") {
+            let header = parse_block_composite(statement)?;
+            let inner = parse_block_grid(statements, cursor, relationships, true)?;
+            if inner.blocks.is_empty() {
+                return Err(ParseError::UnexpectedToken(format!(
+                    "Nested blocks must contain at least one block: {}",
+                    statement
+                )));
+            }
+            blocks.push(Block {
+                id: header.id,
+                label: header.label,
+                span: header.span,
+                row,
+                column: 0,
+                children: inner.blocks,
+                columns: inner.columns,
+            });
+            widest_row = widest_row.max(header.span);
+            row += 1;
+            continue;
+        }
+        if statement.contains("-->") || statement.contains("--") {
+            relationships.push(parse_block_relationship(statement)?);
+            continue;
+        }
+        let cells = split_block_cells(statement)?;
+        if cells.is_empty() {
+            return Err(ParseError::UnexpectedToken("Block rows cannot be empty.".to_string()));
+        }
+        let mut column = 0_usize;
+        for cell in cells {
+            let (id, label, span, is_space) = parse_block_cell(&cell)?;
+            if !is_space {
+                blocks.push(Block {
+                    id,
+                    label,
+                    span,
+                    row,
+                    column,
+                    children: Vec::new(),
+                    columns: 0,
+                });
+            }
+            column += span;
+        }
+        widest_row = widest_row.max(column);
+        row += 1;
+    }
+    if let Some(declared) = declared_columns {
+        if widest_row > declared {
+            return Err(ParseError::UnexpectedToken(format!(
+                "Block row exceeds {} columns.",
+                declared
+            )));
+        }
+    }
+    Ok(ParsedBlockGrid {
+        columns: declared_columns.unwrap_or(widest_row.max(1)),
+        blocks,
+    })
+}
+
+/// Parse a composite header: the anonymous `block` opener, or
+/// `block:id` / `block:id["Label"]` / `block:id:span` /
+/// `block:id["Label"]:span`.
+fn parse_block_composite(statement: &str) -> Result<ParsedBlockComposite, ParseError> {
+    if statement == "block" {
+        return Ok(ParsedBlockComposite {
+            id: String::new(),
+            label: String::new(),
+            span: 1,
+        });
+    }
+    let rest = statement.strip_prefix("block:").ok_or_else(|| {
+        ParseError::UnexpectedToken(format!("Nested blocks require block:id syntax: {}", statement))
+    })?;
+    let (id, label, span_text) = if let Some(open) = rest.find('[') {
+        let id = &rest[..open];
+        let tail = rest[open..].strip_prefix("[\"").ok_or_else(|| {
+            ParseError::UnexpectedToken(format!("Nested block labels require block:id[\"Label\"] syntax: {}", statement))
+        })?;
+        let (label, after) = tail.split_once("\"]").ok_or_else(|| {
+            ParseError::UnexpectedToken(format!("Nested block labels require block:id[\"Label\"] syntax: {}", statement))
+        })?;
+        let span_text = if after.is_empty() {
+            None
+        } else {
+            Some(after.strip_prefix(':').ok_or_else(|| {
+                ParseError::UnexpectedToken(format!(
+                    "Nested block headers support block:id[:span] and block:id[\"Label\"][:span]: {}",
+                    statement
+                ))
+            })?)
+        };
+        (id, sanitize_label_text(label), span_text)
+    } else if let Some((id, span_text)) = rest.split_once(':') {
+        (id, String::new(), Some(span_text))
+    } else {
+        (rest, String::new(), None)
+    };
+    if !block_identifier(id) {
+        return Err(ParseError::UnexpectedToken(format!(
+            "Nested block ids must be identifiers: {}",
+            statement
+        )));
+    }
+    if label.is_empty() && statement.contains('[') {
+        return Err(ParseError::UnexpectedToken(format!(
+            "Nested block labels must be non-empty: {}",
+            statement
+        )));
+    }
+    let span = match span_text {
+        None => 1,
+        Some(value) => value
+            .parse::<usize>()
+            .ok()
+            .filter(|span| *span > 0)
+            .ok_or_else(|| {
+                ParseError::UnexpectedToken(format!(
+                    "Nested block spans must be positive integers: {}",
+                    statement
+                ))
+            })?,
+    };
+    Ok(ParsedBlockComposite {
+        id: id.to_string(),
+        label,
+        span,
+    })
+}
+
+/// Flatten every declared block id so relationships can reference cells at any
+/// nesting depth, and reject duplicates across the whole tree.
+fn collect_block_ids(blocks: &[Block], ids: &mut Vec<String>) -> Result<(), ParseError> {
+    for block in blocks {
+        if !block.id.is_empty() {
+            if ids.iter().any(|known| known == &block.id) {
+                return Err(ParseError::UnexpectedToken(format!(
+                    "Duplicate block id: {}",
+                    block.id
+                )));
+            }
+            ids.push(block.id.clone());
+        }
+        collect_block_ids(&block.children, ids)?;
+    }
+    Ok(())
 }
 
 fn block_identifier(value: &str) -> bool {

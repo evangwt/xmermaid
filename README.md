@@ -177,6 +177,8 @@ Every family accepts `accTitle` / `accDescr` accessibility directives and `---` 
 
 **Gantt · pie · journey:** fully supported — dates, durations, milestones, working-day `excludes`; slices, titles, `showData`; tasks, scores, sections.
 
+**Block grids:** `block-beta` — flat columns and spans plus named or anonymous composite blocks (`block:id[:span] ... end`) that own their nested columns, rows, and spans; relationships may target cells at any nesting depth.
+
 This is partial Mermaid support, not full Mermaid compatibility. The subset is documented here and enforced fail-closed.
 
 ## Diagnostics

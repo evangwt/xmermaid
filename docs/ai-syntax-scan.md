@@ -1,8 +1,8 @@
 # AI-emitted Mermaid syntax — renderer gap scan
 
-- Generated: 2026-11-03T10:10:02.108Z
+- Generated: 2026-11-11T21:08:55.373Z
 - Renderer: `@evangwt/xmermaid@0.4.3` (Mermaid compatibility target 11.16.0)
-- Corpus: 274 probes across 30/30 documented families
+- Corpus: 275 probes across 30/30 documented families
 - Reproduce: `npx vitest run tests/ai-syntax-scan.test.ts`
 
 Result vocabulary: `renders` (clean), `throws` (rejected, message captured),
@@ -15,13 +15,13 @@ rendered executable content — must stay at zero).
 
 | Verdict | Count |
 | --- | ---: |
-| renders | 247 |
+| renders | 249 |
 | literal-markup | 0 |
 | silent-drop | 0 |
 | security-blocked | 11 |
-| throws | 16 |
+| throws | 15 |
 | security-leak | 0 |
-| **total** | **274** |
+| **total** | **275** |
 
 ## Coverage by family
 
@@ -45,7 +45,7 @@ rendered executable content — must stay at zero).
 | zenuml | 9 | 9 | 0 |
 | sankey | 8 | 6 | 2 |
 | xychart | 6 | 6 | 0 |
-| block | 6 | 5 | 1 |
+| block | 7 | 7 | 0 |
 | packet | 5 | 5 | 0 |
 | kanban | 9 | 8 | 1 |
 | architecture | 5 | 4 | 1 |
@@ -66,7 +66,6 @@ rendered executable content — must stay at zero).
 | flowchart | unterminated node label | throws | RENDER_ERROR: Flowchart labels cannot be unterminated; add the matching closing delimiter. |
 | sankey | cyclic flow (documented unsupported) | throws | RENDER_ERROR: Sankey diagrams cannot contain cycles. |
 | sankey | non-numeric weight | throws | RENDER_ERROR: Sankey values must be finite positive numbers. |
-| block | nested block (documented unsupported) | throws | RENDER_ERROR: Block nesting, block arrows, custom shapes, classes, styles, configuration, and edge labels are not supported yet. |
 | architecture | align directive (documented unsupported) | throws | RENDER_ERROR: Architecture alignment directives, configuration, icon glyphs, and junctions inside groups are not supported yet. |
 | flowchart | javascript: URL in edge label | security-blocked | diagnostics=security_blocked_url |
 | flowchart | javascript: URL in node label | security-blocked | diagnostics=security_blocked_url |
@@ -320,7 +319,8 @@ also scanned for unescaped executable tags.
 | block-span | block | family-specific | span declaration (A:3) | renders | texts=1 |
 | block-relationship | block | family-specific | direct --> relationship | renders | texts=2 |
 | block-labeled | block | family-specific | bracketed block label (with columns) | renders | texts=2 |
-| block-nested | block | family-specific | nested block (documented unsupported) | throws | RENDER_ERROR: Block nesting, block arrows, custom shapes, classes, styles, configuration, and edge labels are not supported yet. |
+| block-nested | block | family-specific | nested composite block (block:g ... end) | renders | texts=1 |
+| block-nested-labeled | block | family-specific | labeled composite block with a span and nested columns | renders | texts=4 |
 | packet-plus-width | packet | family-specific | +width bit fields | renders | texts=3 |
 | packet-bit-range | packet | family-specific | absolute bit range (64-127) | renders | texts=1 |
 | packet-chinese | packet | labels | Chinese field label | renders | texts=1 |

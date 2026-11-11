@@ -824,6 +824,17 @@ pub struct Block {
     pub span: usize,
     pub row: usize,
     pub column: usize,
+    /// Nested grid cells for a composite block (`block:id ... end`); empty for
+    /// leaf cells and space cells.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<Block>,
+    /// Column count of a composite block's nested grid; 0 for leaf cells.
+    #[serde(default, skip_serializing_if = "is_zero_usize")]
+    pub columns: usize,
+}
+
+fn is_zero_usize(value: &usize) -> bool {
+    *value == 0
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

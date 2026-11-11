@@ -1,0 +1,224 @@
+//! Nested `block-beta` layout geometry.
+//!
+//! A composite occupies one cell of its parent grid and lays its children out
+//! in a nested grid: the header and padding reserve vertical space, row heights
+//! stretch every cell to the tallest sibling, and every nested cell stays
+//! inside its container and inside the diagram viewBox.
+
+mod common;
+
+use common::config_for_ast;
+use xmermaid_layout::types::{BlockLayout, Bounds};
+use xmermaid_layout::compute_layout;
+use xmermaid_parser::parse;
+
+fn layout(source: &str) -> xmermaid_layout::types::BlockDiagramLayout {
+    let ast = parse(source).expect("source should parse");
+    let config = config_for_ast(&ast);
+    compute_layout(&ast, &config)
+        .block_diagram
+        .expect("block layout should be present")
+}
+
+fn find<'a>(blocks: &'a [BlockLayout], id: &str) -> &'a BlockLayout {
+    blocks
+        .iter()
+        .find(|block| block.id == id)
+        .unwrap_or_else(|| panic!("missing block {id}"))
+}
+
+fn overlaps(a: Bounds, b: Bounds) -> bool {
+    a.x + a.width > b.x + 0.01
+        && b.x + b.width > a.x + 0.01
+        && a.y + a.height > b.y + 0.01
+        && b.y + b.height > a.y + 0.01
+}
+
+fn assert_siblings_do_not_overlap(blocks: &[BlockLayout]) {
+    for (index, block) in blocks.iter().enumerate() {
+        for other in &blocks[index + 1..] {
+            assert!(
+                !overlaps(block.bounds, other.bounds),
+                "blocks {} and {} overlap: {:?} vs {:?}",
+                block.id,
+                other.id,
+                block.bounds,
+                other.bounds
+            );
+        }
+        assert_siblings_do_not_overlap(&block.children);
+    }
+}
+
+#[test]
+fn flat_grid_keeps_the_existing_cell_contract() {
+    let layout = layout("block-beta\n  columns 3\n  A B:2");
+
+    assert_eq!(layout.columns, 3);
+    assert_eq!(layout.blocks.len(), 2);
+    let a = find(&layout.blocks, "A");
+    let b = find(&layout.blocks, "B");
+    assert_eq!(a.bounds.width, 132.0);
+    assert_eq!(b.bounds.width, 132.0 * 2.0 + 20.0);
+    assert!(a.bounds.x < b.bounds.x);
+    assert!((a.bounds.y - b.bounds.y).abs() < 0.01);
+    assert!(a.children.is_empty());
+    assert_eq!(a.columns, 0);
+}
+
+#[test]
+fn composite_children_live_inside_the_container_and_respect_the_header() {
+    let layout = layout(concat!(
+        "block-beta\n",
+        "  columns 2\n",
+        "  block:group:2\n",
+        "    columns 2\n",
+        "    A B\n",
+        "  end\n",
+        "  C"
+    ));
+
+    let group = find(&layout.blocks, "group");
+    assert_eq!(group.children.len(), 2);
+    assert_eq!(group.columns, 2);
+    assert_eq!(group.label, "");
+    let a = find(&group.children, "A");
+    let b = find(&group.children, "B");
+    assert!(a.bounds.y > group.bounds.y);
+    assert!(a.bounds.x > group.bounds.x);
+    assert!(a.bounds.x + a.bounds.width <= group.bounds.x + group.bounds.width + 0.01);
+    assert!(b.bounds.x + b.bounds.width <= group.bounds.x + group.bounds.width + 0.01);
+    assert!(a.bounds.y + a.bounds.height <= group.bounds.y + group.bounds.height + 0.01);
+    assert!((a.bounds.y - b.bounds.y).abs() < 0.01);
+    // The composite spans both root columns, so its children split the inner
+    // width evenly.
+    assert!((a.bounds.width - b.bounds.width).abs() < 0.01);
+    assert!(a.bounds.width < 132.0);
+
+    // The trailing leaf starts below the composite, not beside it.
+    let trailing = find(&layout.blocks, "C");
+    assert!(trailing.bounds.y >= group.bounds.y + group.bounds.height);
+    assert_siblings_do_not_overlap(&layout.blocks);
+}
+
+#[test]
+fn labeled_composite_reserves_header_space_for_real_line_breaks() {
+    let nested = layout(concat!(
+        "block-beta\n",
+        "  block:group[\"Backend<br/>tier\"]\n",
+        "    A\n",
+        "  end"
+    ));
+
+    let group = find(&nested.blocks, "group");
+    let headerless = layout("block-beta\n  block:group\n    A\n  end");
+    let bare = find(&headerless.blocks, "group");
+    assert!(group.bounds.height > bare.bounds.height);
+    assert_eq!(group.label, "Backend\ntier");
+    let a = find(&group.children, "A");
+    assert!(a.bounds.y > group.bounds.y + 20.0);
+}
+
+#[test]
+fn composite_height_grows_with_its_nested_rows_and_pushes_later_rows_down() {
+    let layout = layout(concat!(
+        "block-beta\n",
+        "  block:group\n",
+        "    columns 1\n",
+        "    A\n",
+        "    B\n",
+        "    C\n",
+        "  end\n",
+        "  Tail"
+    ));
+
+    let group = find(&layout.blocks, "group");
+    let tail = find(&layout.blocks, "Tail");
+    assert!(group.bounds.height > 72.0);
+    assert!(tail.bounds.y >= group.bounds.y + group.bounds.height + 20.0 - 0.01);
+    assert_siblings_do_not_overlap(&layout.blocks);
+}
+
+#[test]
+fn deep_nesting_stays_inside_parents_and_inside_the_viewbox() {
+    let source = concat!(
+        "block-beta\n",
+        "  columns 2\n",
+        "  block:outer:2\n",
+        "    columns 1\n",
+        "    block:inner\n",
+        "      A\n",
+        "    end\n",
+        "    B\n",
+        "  end\n",
+        "  C"
+    );
+    let layout = layout(source);
+
+    fn assert_contained(blocks: &[BlockLayout], parent: Bounds) {
+        for block in blocks {
+            assert!(block.bounds.x >= parent.x - 0.01);
+            assert!(block.bounds.y >= parent.y - 0.01);
+            assert!(block.bounds.x + block.bounds.width <= parent.x + parent.width + 0.01);
+            assert!(block.bounds.y + block.bounds.height <= parent.y + parent.height + 0.01);
+            assert_contained(&block.children, block.bounds);
+        }
+    }
+
+    let outer = find(&layout.blocks, "outer");
+    assert_contained(&layout.blocks, Bounds {
+        x: 0.0,
+        y: 0.0,
+        width: 1_000_000.0,
+        height: 1_000_000.0,
+    });
+    let inner = find(&outer.children, "inner");
+    assert_eq!(inner.children[0].id, "A");
+    assert_contained(&layout.blocks, Bounds {
+        x: 40.0,
+        y: 40.0,
+        width: (layout.columns as f64 * 152.0) + 80.0,
+        height: 100_000.0,
+    });
+}
+
+#[test]
+fn edges_reach_composite_and_nested_cell_centers() {
+    let source = concat!(
+        "block-beta\n",
+        "  columns 2\n",
+        "  block:group:2\n",
+        "    columns 2\n",
+        "    A B\n",
+        "  end\n",
+        "  C\n",
+        "  group --> C\n",
+        "  A --> B"
+    );
+    let ast = parse(source).unwrap();
+    let config = config_for_ast(&ast);
+    let result = compute_layout(&ast, &config);
+    let layout = result.block_diagram.as_ref().unwrap();
+    let group = find(&layout.blocks, "group");
+    let c = find(&layout.blocks, "C");
+    let a = find(&group.children, "A");
+    let b = find(&group.children, "B");
+
+    assert_eq!(result.edges.len(), 2);
+    let to_c = result.edges.iter().find(|edge| edge.to == "C").unwrap();
+    assert!((to_c.waypoints[0].x - group.bounds.center().x).abs() < 0.01);
+    assert!((to_c.waypoints[0].y - group.bounds.center().y).abs() < 0.01);
+    assert!((to_c.waypoints[1].x - c.bounds.center().x).abs() < 0.01);
+    let nested = result.edges.iter().find(|edge| edge.from == "A").unwrap();
+    assert!((nested.waypoints[0].x - a.bounds.center().x).abs() < 0.01);
+    assert!((nested.waypoints[1].x - b.bounds.center().x).abs() < 0.01);
+}
+
+#[test]
+fn anonymous_composites_lay_out_without_an_id_target() {
+    let layout = layout("block-beta\n  block\n    A\n  end\n  B");
+    assert_eq!(layout.blocks.len(), 2);
+    assert_eq!(layout.blocks[0].id, "");
+    assert_eq!(layout.blocks[0].children.len(), 1);
+    assert_siblings_do_not_overlap(&layout.blocks);
+}

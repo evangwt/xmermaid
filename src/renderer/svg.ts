@@ -1,4 +1,4 @@
-import type { LayoutResult, LayoutNode, LayoutEdge, Point } from '../types/layout';
+import type { LayoutResult, LayoutNode, LayoutEdge, Point, BlockLayout } from '../types/layout';
 import type { ArrowStyle, RenderTheme } from '../types/theme';
 import { DEFAULT_THEME } from '../types/theme';
 import {
@@ -557,26 +557,97 @@ export class SVGRenderer {
     const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
     title.textContent = `Block diagram with ${diagram.columns} columns`;
     group.appendChild(title);
-    const nodes = diagram.blocks.map<LayoutNode>(block => ({
-      id: block.id,
-      label: block.label,
-      label_lines: block.label.split('\n'),
-      center: { x: block.bounds.x + block.bounds.width / 2, y: block.bounds.y + block.bounds.height / 2 },
-      bounds: block.bounds,
-      shape: 'RoundedRect',
-    }));
-    const nodeMap = new Map(nodes.map(node => [node.id, node]));
+
+    // Every cell — leaf or composite — resolves edges by its own frame; nested
+    // cells are looked up by id because a relationship may cross nesting levels.
+    const nodeMap = new Map<string, LayoutNode>();
+    const collectNodes = (blocks: BlockLayout[]): void => {
+      for (const block of blocks) {
+        if (block.id) {
+          nodeMap.set(block.id, {
+            id: block.id,
+            label: block.label,
+            label_lines: block.label.split('\n'),
+            center: { x: block.bounds.x + block.bounds.width / 2, y: block.bounds.y + block.bounds.height / 2 },
+            bounds: block.bounds,
+            shape: 'RoundedRect',
+          });
+        }
+        if (block.children?.length) collectNodes(block.children);
+      }
+    };
+    collectNodes(diagram.blocks);
+
+    // Container frames sit behind the edges; leaves are painted last so their
+    // fills stay crisp where an edge crosses a container.
+    const drawContainers = (blocks: BlockLayout[]): void => {
+      for (const block of blocks) {
+        if (!block.children?.length) continue;
+        group.appendChild(this.renderBlockContainer(block));
+        drawContainers(block.children);
+      }
+    };
+    drawContainers(diagram.blocks);
+
     for (const edge of layout.edges) {
       const rendered = this.renderEdge(edge, nodeMap);
       rendered.classList.add('block-relationship');
       group.appendChild(rendered);
     }
-    for (const node of nodes) {
-      const rendered = this.renderNode(node);
-      rendered.classList.add('block-node');
-      group.appendChild(rendered);
-    }
+
+    const drawLeaves = (blocks: BlockLayout[]): void => {
+      for (const block of blocks) {
+        if (block.children?.length) {
+          drawLeaves(block.children);
+          continue;
+        }
+        const node = nodeMap.get(block.id);
+        if (!node) continue;
+        const rendered = this.renderNode(node);
+        rendered.classList.add('block-node');
+        group.appendChild(rendered);
+      }
+    };
+    drawLeaves(diagram.blocks);
     svg.appendChild(group);
+  }
+
+  /** Composite containers render as a framed box with an optional label band.
+   * Nested leaves are painted separately so edges can sit between the frame
+   * layer and the cell layer. */
+  private renderBlockContainer(block: BlockLayout): SVGGElement {
+    const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    group.classList.add('block-composite');
+    if (block.id) group.setAttribute('id', `block-${block.id}`);
+    const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+    title.textContent = block.label || 'Composite block';
+    group.appendChild(title);
+    const frame = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    frame.classList.add('block-composite-frame');
+    frame.setAttribute('x', String(block.bounds.x));
+    frame.setAttribute('y', String(block.bounds.y));
+    frame.setAttribute('width', String(block.bounds.width));
+    frame.setAttribute('height', String(block.bounds.height));
+    frame.setAttribute('rx', String(Math.max(6, this.theme.nodeBorderRadius + 2)));
+    frame.setAttribute('fill', this.theme.colors.subgraphFill);
+    frame.setAttribute('stroke', this.theme.colors.subgraphStroke);
+    frame.setAttribute('stroke-width', '1.5');
+    group.appendChild(frame);
+    if (block.label) {
+      const headerHeight = 8 + block.label.split('\n').length * 18;
+      const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      text.classList.add('block-composite-label');
+      text.setAttribute('x', String(block.bounds.x + 10));
+      text.setAttribute('y', String(block.bounds.y + headerHeight / 2 + 4));
+      text.setAttribute('text-anchor', 'start');
+      text.setAttribute('fill', this.theme.colors.nodeText);
+      text.setAttribute('font-family', this.theme.fontFamily);
+      text.setAttribute('font-size', String(Math.max(10, this.theme.fontSize - 1)));
+      text.setAttribute('font-weight', '600');
+      this.appendLabelLines(text, block.label);
+      group.appendChild(text);
+    }
+    return group;
   }
 
   private renderKanbanBoard(svg: SVGSVGElement, layout: LayoutResult): void {

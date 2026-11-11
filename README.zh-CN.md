@@ -185,6 +185,8 @@ await renderer.renderToSVGElement(source, { theme });
 
 **甘特 · 饼图 · 旅程：** 完全支持 —— 日期、时长、里程碑、工作日 `excludes`；扇区、标题、`showData`；任务、评分、分区。
 
+**区块图：** `block-beta` —— 平铺列与跨度，外加具名或匿名复合块（`block:id[:span] ... end`），自带嵌套的列、行与跨度；关系可指向任意嵌套层级的单元。
+
 这是部分 Mermaid 支持，不是完整的 Mermaid 兼容实现。子集在本文档中说明，并以快速失败方式强制执行。
 
 ## 诊断
