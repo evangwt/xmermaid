@@ -1,8 +1,8 @@
 # AI-emitted Mermaid syntax — renderer gap scan
 
-- Generated: 2026-11-11T22:06:25.175Z
+- Generated: 2026-12-02T08:26:47.391Z
 - Renderer: `@evangwt/xmermaid@0.4.3` (Mermaid compatibility target 11.16.0)
-- Corpus: 275 probes across 30/30 documented families
+- Corpus: 276 probes across 30/30 documented families
 - Reproduce: `npx vitest run tests/ai-syntax-scan.test.ts`
 
 Result vocabulary: `renders` (clean), `throws` (rejected, message captured),
@@ -15,13 +15,13 @@ rendered executable content — must stay at zero).
 
 | Verdict | Count |
 | --- | ---: |
-| renders | 249 |
+| renders | 251 |
 | literal-markup | 0 |
 | silent-drop | 0 |
 | security-blocked | 11 |
-| throws | 15 |
+| throws | 14 |
 | security-leak | 0 |
-| **total** | **275** |
+| **total** | **276** |
 
 ## Coverage by family
 
@@ -48,7 +48,7 @@ rendered executable content — must stay at zero).
 | block | 7 | 7 | 0 |
 | packet | 5 | 5 | 0 |
 | kanban | 9 | 8 | 1 |
-| architecture | 5 | 4 | 1 |
+| architecture | 6 | 6 | 0 |
 | radar | 4 | 4 | 0 |
 | event-modeling | 4 | 4 | 0 |
 | treemap | 6 | 6 | 0 |
@@ -66,7 +66,6 @@ rendered executable content — must stay at zero).
 | flowchart | unterminated node label | throws | RENDER_ERROR: Flowchart labels cannot be unterminated; add the matching closing delimiter. |
 | sankey | cyclic flow (documented unsupported) | throws | RENDER_ERROR: Sankey diagrams cannot contain cycles. |
 | sankey | non-numeric weight | throws | RENDER_ERROR: Sankey values must be finite positive numbers. |
-| architecture | align directive (documented unsupported) | throws | RENDER_ERROR: Architecture alignment directives, configuration, icon glyphs, and junctions inside groups are not supported yet. |
 | flowchart | javascript: URL in edge label | security-blocked | diagnostics=security_blocked_url |
 | flowchart | javascript: URL in node label | security-blocked | diagnostics=security_blocked_url |
 | flowchart | click with javascript: URL | security-blocked | diagnostics=security_blocked_click,security_blocked_url |
@@ -333,7 +332,8 @@ also scanned for unescaped executable tags.
 | architecture-services | architecture | family-specific | two services with port relationship | renders | texts=2 |
 | architecture-groups | architecture | family-specific | group membership (in) | renders | texts=2 |
 | architecture-junction | architecture | family-specific | junction node | renders | texts=2 |
-| architecture-align | architecture | family-specific | align directive (documented unsupported) | throws | RENDER_ERROR: Architecture alignment directives, configuration, icon glyphs, and junctions inside groups are not supported yet. |
+| architecture-align | architecture | family-specific | align row hint (recorded, layout does not enforce it) | renders | texts=2 |
+| architecture-junction-group | architecture | family-specific | junction inside a group | renders | texts=3 |
 | radar-basic | radar | family-specific | named axes + one curve | renders | texts=3 |
 | radar-two-curves | radar | family-specific | two curves | renders | texts=3 |
 | radar-graticule | radar | family-specific | graticule + ticks | renders | texts=3 |

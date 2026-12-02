@@ -179,6 +179,8 @@ Every family accepts `accTitle` / `accDescr` accessibility directives and `---` 
 
 **Block grids:** `block-beta` — flat columns and spans plus named or anonymous composite blocks (`block:id[:span] ... end`) that own their nested columns, rows, and spans; relationships may target cells at any nesting depth.
 
+**Architecture:** `architecture-beta` — services, groups, junctions (including `junction j in <group>`), port-to-port relationships, and `align row|column` hints. Alignment is parsed and recorded, but the delegated layout does not enforce row/column grouping and reports that as a non-blocking warning.
+
 This is partial Mermaid support, not full Mermaid compatibility. The subset is documented here and enforced fail-closed.
 
 ## Diagnostics

@@ -776,6 +776,27 @@ pub struct ArchitectureAst {
     pub groups: Vec<ArchitectureGroup>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub junctions: Vec<ArchitectureJunction>,
+    /// `align row|column <ids...>` hints in declaration order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alignments: Vec<ArchitectureAlignment>,
+}
+
+/// One `align row <ids...>` / `align column <ids...>` statement.
+///
+/// The delegated flowchart layout cannot enforce row/column grouping, so the
+/// hint is recorded for consumers and reported as a non-blocking warning
+/// instead of being silently discarded.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArchitectureAlignment {
+    pub direction: ArchitectureAlignmentDirection,
+    pub members: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArchitectureAlignmentDirection {
+    Row,
+    Column,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -800,6 +821,9 @@ pub struct ArchitectureGroup {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArchitectureJunction {
     pub id: String,
+    /// Enclosing group id when declared with `in <group>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

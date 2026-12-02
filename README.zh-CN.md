@@ -187,6 +187,8 @@ await renderer.renderToSVGElement(source, { theme });
 
 **区块图：** `block-beta` —— 平铺列与跨度，外加具名或匿名复合块（`block:id[:span] ... end`），自带嵌套的列、行与跨度；关系可指向任意嵌套层级的单元。
 
+**架构图：** `architecture-beta` —— 服务、分组、连接点（含 `junction j in <分组>`）、端口到端口的关系，以及 `align row|column` 提示。对齐提示会被解析并记录，但委托布局不强制行列分组，并以非阻断 warning 说明。
+
 这是部分 Mermaid 支持，不是完整的 Mermaid 兼容实现。子集在本文档中说明，并以快速失败方式强制执行。
 
 ## 诊断

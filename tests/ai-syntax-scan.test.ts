@@ -108,9 +108,15 @@ const REPORT_PATH = resolve(process.cwd(), 'docs/ai-syntax-scan.md');
  * title labels (the gantt layout joins section + task into one visible label,
  * so a raw <br/> leaked literal markup). The br-gantt probe now covers the
  * section label too; corpus and thresholds stay at 275 / 249 / 15.
+ *
+ * Architecture round: 'align row|column' hints are parsed and recorded (the
+ * delegated layout cannot enforce them, so the TS gate warns instead of
+ * blocking) and a junction may live in a group. The align probe flips
+ * throws -> renders and a junction-in-group probe joins: corpus 275 -> 276,
+ * RENDERS_FLOOR 249 -> 251, THROWS_CEILING 15 -> 14.
  */
-const RENDERS_FLOOR = 249;
-const THROWS_CEILING = 15;
+const RENDERS_FLOOR = 251;
+const THROWS_CEILING = 14;
 const SILENT_DROP_CEILING = 0;
 const LITERAL_MARKUP_CEILING = 0;
 

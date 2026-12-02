@@ -325,6 +325,13 @@ pub fn compute_layout(ast: &DiagramAst, config: &LayoutConfig) -> LayoutResult {
                             .iter()
                             .filter(|service| service.group.as_deref() == Some(group.id.as_str()))
                             .map(|service| service.id.clone())
+                            .chain(
+                                architecture
+                                    .junctions
+                                    .iter()
+                                    .filter(|junction| junction.group.as_deref() == Some(group.id.as_str()))
+                                    .map(|junction| junction.id.clone()),
+                            )
                             .collect(),
                         subgraphs: vec![],
                     })

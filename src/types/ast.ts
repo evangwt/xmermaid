@@ -401,6 +401,13 @@ export interface ArchitectureGroup {
 
 export interface ArchitectureJunction {
   id: string;
+  /** Enclosing group id when declared with `in <group>`. */
+  group?: string;
+}
+
+export interface ArchitectureAlignment {
+  direction: 'row' | 'column';
+  members: string[];
 }
 
 export interface ArchitectureRelationship {
@@ -416,6 +423,8 @@ export interface ArchitectureAst {
   relationships: ArchitectureRelationship[];
   groups?: ArchitectureGroup[];
   junctions?: ArchitectureJunction[];
+  /** `align row|column <ids...>` hints in declaration order. */
+  alignments?: ArchitectureAlignment[];
 }
 
 export interface BlockAstBlock {

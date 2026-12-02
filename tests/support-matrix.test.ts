@@ -532,12 +532,19 @@ describe('support matrix production contract', () => {
   });
 
   it('keeps groups and alignment directives outside the Architecture subset', () => {
+    // Alignment hints render (degraded): they are recorded in the AST and
+    // reported as a warning, never as a blocking error.
     expect(analyzeSupport('architecture-beta\n  group api(cloud)[API]\n  service db(database)[Database] in api\n  service server(server)[Server] in api\n  db:R --> L:server\n  align row db server')).toMatchObject({
       diagramType: 'architecture',
       status: 'partial',
       unsupportedFeatures: expect.arrayContaining([
-        expect.objectContaining({ id: 'architecture.advanced', severity: 'error' }),
+        expect.objectContaining({ id: 'architecture.align-ignored', severity: 'warning' }),
       ]),
+    });
+    expect(analyzeSupport('architecture-beta\n  group api(cloud)[API]\n  junction j in api\n  service db(database)[Database] in api\n  db:R --> L:j')).toMatchObject({
+      diagramType: 'architecture',
+      status: 'partial',
+      unsupportedFeatures: [],
     });
   });
 
@@ -959,6 +966,7 @@ const SUPPORT_RENDER_SAMPLES: Record<string, string> = {
   'architecture::architecture.relationship': 'architecture-beta\n  service a(server)[A]\n  service b(database)[B]\n  a:R --> L:b',
   'architecture::architecture.groups': 'architecture-beta\n  group g(system)[G]\n  service a(server)[A] in g',
   'architecture::architecture.junctions': 'architecture-beta\n  junction j\n  service a(server)[A]\n  a:R --> L:j',
+  'architecture::architecture.align': 'architecture-beta\n  service a(server)[A]\n  service b(server)[B]\n  align row a b',
 
   // block
   'block::block.grid': 'block-beta\n  columns 3\n  A B C',

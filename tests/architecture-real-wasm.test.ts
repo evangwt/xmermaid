@@ -28,4 +28,33 @@ describe('Architecture Diagram real WASM contract', () => {
     ]));
     expect(layout.edges).toEqual([expect.objectContaining({ from: 'db', to: 'api', style: 'arrow' })]);
   });
+
+  it('records align hints and places group junctions inside their container', () => {
+    const source = [
+      'architecture-beta',
+      '  group g(cloud)[Group]',
+      '  junction j in g',
+      '  service a(server)[A] in g',
+      '  service b(server)[B]',
+      '  align row a j',
+      '  a:R --> L:j',
+    ].join('\n');
+    const astJson = parseDsl(source);
+    const ast = JSON.parse(astJson) as {
+      alignments: { direction: string; members: string[] }[];
+      junctions: { id: string; group?: string }[];
+    };
+    expect(ast.alignments).toEqual([{ direction: 'row', members: ['a', 'j'] }]);
+    expect(ast.junctions).toEqual([{ id: 'j', group: 'g' }]);
+
+    const layout = renderWithConfig(source, null) as {
+      nodes: { id: string }[];
+      subgraph_boxes?: { id: string; label: string }[];
+    };
+    // The junction and the service share one container box.
+    expect(layout.subgraph_boxes).toEqual([
+      expect.objectContaining({ id: 'g', label: 'Group' }),
+    ]);
+    expect(layout.nodes.map(node => node.id).sort()).toEqual(['a', 'b', 'j']);
+  });
 });

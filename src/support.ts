@@ -54,6 +54,7 @@ export type UnsupportedFeatureId =
   | 'sankey.config-ignored'
   | 'quadrant.advanced'
   | 'architecture.advanced'
+  | 'architecture.align-ignored'
   | 'block.advanced'
   | 'kanban.advanced'
   | 'kanban.metadata-ignored'
@@ -902,13 +903,26 @@ function detectUnsupportedArchitectureFeatures(source: string): UnsupportedFeatu
     const trimmed = line.text.trim();
     if (!trimmed || trimmed.startsWith('%%') || /^(?:architecture(?:-beta)?)$/.test(trimmed)) continue;
     const container = /^(?:service|group)\s+[A-Za-z0-9_]+\([A-Za-z0-9_]+\)\[[^\]\r\n]+\](?:\s+in\s+[A-Za-z0-9_]+)?$/.test(trimmed);
-    const junction = /^junction\s+[A-Za-z0-9_]+$/.test(trimmed);
+    const junction = /^junction\s+[A-Za-z0-9_]+(?:\s+in\s+[A-Za-z0-9_]+)?$/.test(trimmed);
+    const alignment = /^align\s+(?:row|column)(?:\s+[A-Za-z0-9_]+)*$/.test(trimmed);
     const relationship = /^[A-Za-z0-9_]+:[TBLR]\s*(?:--|-->|<-->|<--)\s*[TBLR]:[A-Za-z0-9_]+$/.test(trimmed);
+    if (alignment) {
+      // The hint is parsed and kept in the AST, but the delegated flowchart
+      // layout cannot force row/column grouping: degrade with a warning
+      // instead of failing the whole diagram.
+      features.push(unsupportedSyntax(
+        'architecture.align-ignored',
+        line,
+        'Architecture align hints are recorded but the layout does not enforce row or column grouping.',
+        'warning',
+      ));
+      continue;
+    }
     if (!container && !junction && !relationship) {
       features.push(unsupportedSyntax(
         'architecture.advanced',
         line,
-        'Architecture alignment directives, configuration, icon glyphs, and junctions inside groups are not supported yet.',
+        'Architecture configuration, icon glyphs, and nested groups are not supported yet.',
         'error',
       ));
     }
@@ -1215,7 +1229,7 @@ function partialZenUml(): DiagramSupportEntry { return { diagramType: 'zenuml', 
 function partialSankey(): DiagramSupportEntry { return { diagramType: 'sankey', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'sankey.csv', label: 'three-column weighted CSV records', status: 'supported' }, { id: 'sankey.dag', label: 'acyclic weighted flows', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'sankey.invalidCsv', label: 'malformed CSV and non-three-column records', status: 'unsupported' }, { id: 'sankey.invalidValue', label: 'zero, negative, and non-finite weights', status: 'unsupported' }, { id: 'sankey.cycle', label: 'cyclic flow graphs', status: 'unsupported' }, { id: 'sankey.config', label: 'config:/YAML blocks with showValues drawing link values (unknown keys ignored with a warning)', status: 'supported' }, { id: 'sankey.advanced', label: 'custom node styling', status: 'unsupported' }] }; }
 function partialQuadrant(): DiagramSupportEntry { return { diagramType: 'quadrant', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'quadrant.axes', label: 'title, axis labels, and quadrant captions', status: 'supported' }, { id: 'quadrant.points', label: 'normalized [0, 1] coordinate points', status: 'supported' }, { id: 'quadrant.point-styling', label: 'direct radius, color, stroke-color, and stroke-width point styles', status: 'supported' }, { id: 'quadrant.point-links', label: 'point-to-point connectors (A --> B) accepted; endpoints render, connector line not drawn', status: 'supported' }, { id: 'quadrant.classes', label: 'classDef definitions (color or fill) and leading or trailing :::class point references', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'quadrant.advanced', label: 'front-matter configuration and theme variables', status: 'unsupported' }] }; }
 function partialXyChart(): DiagramSupportEntry { return { diagramType: 'xychart', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'xychart.categorical-axis', label: 'categorical x-axis labels (with optional titles) and numeric y-axis ranges', status: 'supported' }, { id: 'xychart.numeric-axis', label: 'numeric x-axis ranges and auto y-axis ranges from data', status: 'supported' }, { id: 'xychart.horizontal', label: 'horizontal XY chart orientation', status: 'supported' }, { id: 'xychart.axis-titles', label: 'quoted or unquoted x/y-axis titles', status: 'supported' }, { id: 'xychart.bar-line-series', label: 'ordered bar and line series', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'xychart.advanced', label: 'front-matter configuration, data labels, named series legends, and theme variables', status: 'unsupported' }] }; }
-function partialArchitecture(): DiagramSupportEntry { return { diagramType: 'architecture', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'architecture.service', label: 'labeled services with validated icon identifiers, including `in <group>` membership', status: 'supported' }, { id: 'architecture.relationship', label: 'direct port-to-port lines, target arrows, and bidirectional arrows', status: 'supported' }, { id: 'architecture.groups', label: 'group containers rendered as labeled boxes', status: 'supported' }, { id: 'architecture.junctions', label: 'junction nodes', status: 'supported' }], unsupportedSyntax: [{ id: 'architecture.advanced', label: 'align directives, configuration, icon glyphs, and junctions inside groups', status: 'unsupported' }] }; }
+function partialArchitecture(): DiagramSupportEntry { return { diagramType: 'architecture', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'architecture.service', label: 'labeled services with validated icon identifiers, including `in <group>` membership', status: 'supported' }, { id: 'architecture.relationship', label: 'direct port-to-port lines, target arrows, and bidirectional arrows', status: 'supported' }, { id: 'architecture.groups', label: 'group containers rendered as labeled boxes', status: 'supported' }, { id: 'architecture.junctions', label: 'junction nodes, including `in <group>` membership', status: 'supported' }, { id: 'architecture.align', label: 'align row/column hints parsed and recorded; the delegated layout does not enforce them (non-blocking warning)', status: 'supported' }], unsupportedSyntax: [{ id: 'architecture.advanced', label: 'configuration, icon glyphs, and nested groups', status: 'unsupported' }] }; }
 function partialBlock(): DiagramSupportEntry { return { diagramType: 'block', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'block.grid', label: 'flat rows, columns, and span declarations', status: 'supported' }, { id: 'block.nested', label: 'named and anonymous composite blocks (block:id[:span] ... end) that own their nested columns, rows, and spans', status: 'supported' }, { id: 'block.relationship', label: 'direct -- and --> relationships between declared blocks at any nesting depth', status: 'supported' }], unsupportedSyntax: [{ id: 'block.advanced', label: 'block arrows, custom shapes, classes, styles, configuration, and edge labels', status: 'unsupported' }] }; }
 function partialKanban(): DiagramSupportEntry { return { diagramType: 'kanban', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'kanban.columns', label: 'ordered columns with bracketed or bare labels (ASCII or non-ASCII identifiers)', status: 'supported' }, { id: 'kanban.tasks', label: 'space-indented tasks within columns', status: 'supported' }, { id: 'kanban.metadata', label: 'task `@{ }` metadata: ticket on the card label, assigned/priority as a subtitle line (unknown keys ignored with a warning)', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'kanban.advanced', label: 'YAML configuration, ticketBaseUrl, custom styles, and metadata keys beyond `ticket`', status: 'unsupported' }] }; }
 function partialTreemap(): DiagramSupportEntry { return { diagramType: 'treemap', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'treemap.hierarchy', label: 'quoted category hierarchy indented by a consistent space step (depth is relative)', status: 'supported' }, { id: 'treemap.leaf-value', label: 'positive numeric leaf values', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'treemap.advanced', label: 'YAML configuration, classes, and styles', status: 'unsupported' }] }; }

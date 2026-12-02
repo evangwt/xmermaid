@@ -1588,6 +1588,7 @@ impl<'a> Parser<'a> {
         let mut relationships = Vec::new();
         let mut groups = Vec::new();
         let mut junctions = Vec::new();
+        let mut alignments = Vec::new();
         for statement in lines {
             if let Some(value) = statement.strip_prefix("group ") {
                 let group = parse_architecture_service(value)?;
@@ -1597,15 +1598,30 @@ impl<'a> Parser<'a> {
                 groups.push(ArchitectureGroup { id: group.id, icon: group.icon, label: group.label });
                 continue;
             }
+            if let Some(value) = statement.strip_prefix("align ") {
+                // Members are validated after the loop: Mermaid accepts an
+                // alignment before the services it names.
+                alignments.push(parse_architecture_alignment(value)?);
+                continue;
+            }
             if let Some(value) = statement.strip_prefix("junction ") {
-                let id = value.trim();
+                let (id, group) = match value.split_once(" in ") {
+                    Some((id, group_id)) => {
+                        let group_id = group_id.trim();
+                        if !groups.iter().any(|group: &ArchitectureGroup| group.id == group_id) {
+                            return Err(ParseError::UnexpectedToken(format!("Architecture junction references an undeclared group: {}", statement)));
+                        }
+                        (id.trim(), Some(group_id.to_string()))
+                    }
+                    None => (value.trim(), None),
+                };
                 if !architecture_identifier(id) {
                     return Err(ParseError::UnexpectedToken(format!("Architecture junctions require an identifier: {}", statement)));
                 }
                 if junctions.iter().any(|known: &ArchitectureJunction| known.id == id) {
                     return Err(ParseError::UnexpectedToken(format!("Duplicate architecture junction id: {}", id)));
                 }
-                junctions.push(ArchitectureJunction { id: id.to_string() });
+                junctions.push(ArchitectureJunction { id: id.to_string(), group });
                 continue;
             }
             if let Some(value) = statement.strip_prefix("service ") {
@@ -1640,7 +1656,20 @@ impl<'a> Parser<'a> {
             relationships.push(relationship);
         }
         if services.is_empty() { return Err(ParseError::EmptyInput); }
-        Ok(DiagramAst::Architecture(ArchitectureAst { services, relationships, groups, junctions }))
+        for alignment in &alignments {
+            for member in &alignment.members {
+                let resolves = services.iter().any(|service: &ArchitectureService| &service.id == member)
+                    || junctions.iter().any(|junction: &ArchitectureJunction| &junction.id == member)
+                    || groups.iter().any(|group: &ArchitectureGroup| &group.id == member);
+                if !resolves {
+                    return Err(ParseError::UnexpectedToken(format!(
+                        "Architecture alignment members must name declared services, junctions, or groups: {}",
+                        member
+                    )));
+                }
+            }
+        }
+        Ok(DiagramAst::Architecture(ArchitectureAst { services, relationships, groups, junctions, alignments }))
     }
 
     fn parse_block(&self) -> Result<DiagramAst, ParseError> {
@@ -4763,6 +4792,35 @@ fn parse_quadrant_point(statement: &str, class_defs: &std::collections::HashMap<
         stroke_color: style.stroke_color,
         stroke_width: style.stroke_width,
     })
+}
+
+/// Parse the tail of an `align` statement: `row a b c` / `column a b c`.
+///
+/// Mermaid's grammar accepts an empty member list (`align row`); it is kept as
+/// an empty hint rather than rejected so a truncated AI line still renders.
+fn parse_architecture_alignment(value: &str) -> Result<ArchitectureAlignment, ParseError> {
+    let mut parts = value.split_whitespace();
+    let direction = match parts.next() {
+        Some("row") => ArchitectureAlignmentDirection::Row,
+        Some("column") => ArchitectureAlignmentDirection::Column,
+        _ => {
+            return Err(ParseError::UnexpectedToken(format!(
+                "Architecture align statements require row or column: align {}",
+                value.trim()
+            )))
+        }
+    };
+    let members = parts.map(|member| {
+        if architecture_identifier(member) {
+            Ok(member.to_string())
+        } else {
+            Err(ParseError::UnexpectedToken(format!(
+                "Architecture alignment members must be identifiers: {}",
+                member
+            )))
+        }
+    }).collect::<Result<Vec<_>, ParseError>>()?;
+    Ok(ArchitectureAlignment { direction, members })
 }
 
 fn parse_architecture_service(value: &str) -> Result<ArchitectureService, ParseError> {

@@ -1513,9 +1513,28 @@ export const CORPUS = [
     id: 'architecture-align',
     family: 'architecture',
     category: 'family-specific',
-    variant: 'align directive (documented unsupported)',
-    source: lines('architecture-beta', '  align row', '  service a(server)[A]'),
-    expect: 'throws',
+    variant: 'align row hint (recorded, layout does not enforce it)',
+    source: lines(
+      'architecture-beta',
+      '  service a(server)[A]',
+      '  service b(server)[B]',
+      '  align row a b',
+    ),
+    mustContain: ['A', 'B'],
+  },
+  {
+    id: 'architecture-junction-group',
+    family: 'architecture',
+    category: 'family-specific',
+    variant: 'junction inside a group',
+    source: lines(
+      'architecture-beta',
+      '  group g(cloud)[G]',
+      '  junction j in g',
+      '  service a(server)[A] in g',
+      '  a:R --> L:j',
+    ),
+    mustContain: ['A'],
   },
 
   // =========================================================================
