@@ -36,6 +36,18 @@ export interface LayoutConfig {
   direction: FlowDirection;
 }
 
+/**
+ * An icon tile positioned by the layout.
+ *
+ * - `glyph`: a named icon; the renderer resolves the name against its icon
+ *   table and draws a placeholder for names it does not know.
+ * - `text`: the text painted inside a blank tile. The layout already
+ *   shortened it (with an ellipsis) to what fits `bounds`.
+ */
+export type LayoutIcon =
+  | { kind: 'glyph'; name: string; bounds: Bounds }
+  | { kind: 'text'; text: string; bounds: Bounds };
+
 export interface LayoutNode {
   id: string;
   center: Point;
@@ -48,6 +60,11 @@ export interface LayoutNode {
   style?: NodeStyle;
   /** Hidden nodes resolve edge geometry but are never drawn. */
   hidden?: boolean;
+  /**
+   * Icon tile drawn inside the node above its caption. The layout owns the
+   * tile rect and reserves room for it in the node size.
+   */
+  icon?: LayoutIcon;
 }
 
 export interface NodeStyle {
@@ -62,6 +79,8 @@ export interface LayoutSubgraphBox {
   id: string;
   label: string;
   bounds: Bounds;
+  /** Icon tile drawn at the start of the title strip, before the label. */
+  icon?: LayoutIcon;
 }
 
 export type EdgeStyle = 'arrow' | 'line' | 'dotted' | 'thick' | 'invisible';
@@ -87,6 +106,10 @@ export interface LayoutEdge {
   path_end?: Point;
   final_tangent_angle?: number;
   label_anchor?: Point;
+  /** Architecture `{group}` on the source end: the line starts at the enclosing group's border. */
+  source_group?: boolean;
+  /** Architecture `{group}` on the target end: the line and its arrowhead stop at the enclosing group's border. */
+  target_group?: boolean;
   geometry_version?: 1 | 2;
 }
 

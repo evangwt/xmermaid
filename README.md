@@ -179,7 +179,7 @@ Every family accepts `accTitle` / `accDescr` accessibility directives and `---` 
 
 **Block grids:** `block-beta` — flat columns and spans plus named or anonymous composite blocks (`block:id[:span] ... end`) that own their nested columns, rows, and spans; relationships may target cells at any nesting depth.
 
-**Architecture:** `architecture-beta` — services, groups, junctions (including `junction j in <group>`), port-to-port relationships, and `align row|column` hints. Alignment is parsed and recorded, but the delegated layout does not enforce row/column grouping and reports that as a non-blocking warning.
+**Architecture:** `architecture-beta` — services with an optional icon (`cloud`, `database`, `disk`, `internet`, `server` draw their glyph; other names show `?`), optional icon text, and optional title; groups as labeled boxes with an optional title icon, nested through `in <parent>`; junctions (including `junction j in <group>`); relationships `--`, `-->`, `<--`, `<-->` with an optional `-[title]` label and `{group}` ends that attach to the enclosing group's border; `title`, `accTitle`, and `accDescr` kept as metadata. The port letters (`T|B|L|R`) are parsed, but lines attach where the layout routes them; `align row|column` hints are parsed and recorded without being enforced and reported as a non-blocking warning.
 
 This is partial Mermaid support, not full Mermaid compatibility. The subset is documented here and enforced fail-closed.
 

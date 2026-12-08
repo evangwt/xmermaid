@@ -10,10 +10,10 @@
 //! 7. Normalization (ensure no node extends beyond left/top boundary)
 
 use crate::types::{
-    Bounds, Dimensions, FlowDirection, LayoutConfig, LayoutEdge, LayoutNode, LayoutResult,
-    LayoutSubgraphBox, NodeShape, Point,
+    Bounds, Dimensions, FlowDirection, LayoutConfig, LayoutEdge, LayoutIcon, LayoutNode,
+    LayoutResult, LayoutSubgraphBox, NodeShape, Point,
 };
-use xmermaid_parser::ast::{EdgeMarker as ParserEdgeMarker,EdgeStyle as ParserEdgeStyle, FlowchartAst, NodeShape as ParserNodeShape};
+use xmermaid_parser::ast::{EdgeMarker as ParserEdgeMarker,EdgeStyle as ParserEdgeStyle, FlowchartAst, Icon, NodeShape as ParserNodeShape};
 use xmermaid_parser::Label;
 
 const GEOMETRY_VERSION: u8 = 2;
@@ -27,6 +27,23 @@ const MAX_LABEL_CHARS_PER_LINE: usize = 48;
 const MAX_LABEL_LINES: usize = 8;
 const NODE_LABEL_LINE_HEIGHT: f64 = 18.0;
 const EDGE_LABEL_LINE_HEIGHT: f64 = 15.0;
+/// Side of the square tile drawn for a glyph icon inside a node.
+const NODE_ICON_SIZE: f64 = 28.0;
+/// Room between an icon tile and the caption under it. It equals half the
+/// vertical label padding, so the caption is centered in the space between
+/// the tile and the node edge and the renderer can place it midway.
+const NODE_ICON_GAP: f64 = NODE_LABEL_VERTICAL_PADDING / 2.0;
+const NODE_ICON_TEXT_FONT_SIZE: f64 = 12.0;
+const NODE_ICON_TEXT_PADDING: f64 = 8.0;
+/// Widest tile a text icon may claim; the renderer shortens the text to fit.
+const NODE_ICON_MAX_WIDTH: f64 = 96.0;
+/// The renderer draws a cylinder lid this fraction of the node height tall.
+const CYLINDER_LID_RATIO: f64 = 0.18;
+/// Side of the tile drawn for a glyph icon in a container's title strip.
+const SUBGRAPH_ICON_SIZE: f64 = 16.0;
+/// Distance between a group box's border and its outermost member, at the
+/// sides. The title strip above and the caption band below add to it.
+pub(crate) const CONTAINER_PADDING: f64 = 18.0;
 
 /// Map parser NodeShape to layout NodeShape.
 /// Some shapes are simplified for layout purposes.
@@ -440,19 +457,78 @@ pub(crate) fn label_size(
     )
 }
 
-fn node_size(label_lines: &[String], shape: NodeShape, config: &LayoutConfig) -> (f64, f64) {
-    // SVG text is measured by the browser, while layout runs in Rust/WASM. A full-em
-    // width per Unicode scalar is intentionally conservative so layout owns the
-    // viewport contract without relying on browser-only font measurement.
-    let (content_width, content_height) = label_size(
+/// What a text icon paints: the longest prefix (plus an ellipsis) that fits
+/// the widest tile, or the whole text when it already fits. The AST keeps the
+/// full text; the cut is decided here, with the layout's own width estimate,
+/// so the renderer never has to second-guess it with a different measure.
+/// Whitespace runs count as one space, which is also how the tile paints them.
+fn icon_text_display(text: &Label) -> Label {
+    text.shortened(|candidate| {
+        let single_line = candidate.split_whitespace().collect::<Vec<_>>().join(" ");
+        visible_glyph_width(&single_line) * NODE_ICON_TEXT_FONT_SIZE + NODE_ICON_TEXT_PADDING * 2.0
+            <= NODE_ICON_MAX_WIDTH
+    })
+}
+
+/// Width of the tile drawn for a text icon: its text on one line, bounded so
+/// a long value cannot stretch its node without limit.
+fn icon_text_tile_width(display: &Label) -> f64 {
+    let single_line = display.split_whitespace().collect::<Vec<_>>().join(" ");
+    (visible_glyph_width(&single_line) * NODE_ICON_TEXT_FONT_SIZE + NODE_ICON_TEXT_PADDING * 2.0)
+        .max(NODE_ICON_SIZE)
+}
+
+/// The text a `Text` icon paints and the size of the tile it paints it in.
+fn text_icon_metrics(text: &Label) -> (Label, f64, f64) {
+    let display = icon_text_display(text);
+    (display.clone(), icon_text_tile_width(&display), NODE_ICON_SIZE)
+}
+
+/// Size of the tile drawn for `icon`.
+fn icon_tile_size(icon: &Icon) -> (f64, f64) {
+    match icon {
+        Icon::Glyph(_) => (NODE_ICON_SIZE, NODE_ICON_SIZE),
+        Icon::Text(text) => {
+            let (_, width, height) = text_icon_metrics(text);
+            (width, height)
+        }
+    }
+}
+
+/// The node's content column: the label, or the icon tile stacked over the
+/// caption. Both sizes already include the label padding.
+fn node_content_size(label_lines: &[String], icon: Option<&Icon>) -> (f64, f64) {
+    let (label_width, label_height) = label_size(
         label_lines,
         DEFAULT_NODE_FONT_SIZE,
         NODE_LABEL_LINE_HEIGHT,
         NODE_LABEL_HORIZONTAL_PADDING,
         NODE_LABEL_VERTICAL_PADDING,
     );
+    let Some(icon) = icon else {
+        return (label_width, label_height);
+    };
+    let (tile_width, tile_height) = icon_tile_size(icon);
+    // An empty caption (`[""]`) reserves no line under an icon: the tile
+    // stands alone, as Mermaid draws an untitled service.
+    let captioned = !label_lines.iter().all(|line| line.is_empty());
+    let below_tile = if captioned { NODE_ICON_GAP + label_height } else { NODE_LABEL_VERTICAL_PADDING };
+    (label_width.max(tile_width + NODE_LABEL_HORIZONTAL_PADDING), tile_height + below_tile)
+}
+
+fn node_size(label_lines: &[String], shape: NodeShape, icon: Option<&Icon>, config: &LayoutConfig) -> (f64, f64) {
+    // SVG text is measured by the browser, while layout runs in Rust/WASM. A full-em
+    // width per Unicode scalar is intentionally conservative so layout owns the
+    // viewport contract without relying on browser-only font measurement.
+    let (content_width, content_height) = node_content_size(label_lines, icon);
     let mut width = config.node_width.max(content_width);
     let mut height = config.node_height.max(content_height);
+
+    // A cylinder's lid covers the top of the node, so an icon tile needs that
+    // room on top of the content column.
+    if shape == NodeShape::Cylinder && icon.is_some() {
+        height /= 1.0 - CYLINDER_LID_RATIO;
+    }
 
     if shape == NodeShape::Circle {
         let diameter = width.max(height);
@@ -461,6 +537,39 @@ fn node_size(label_lines: &[String], shape: NodeShape, config: &LayoutConfig) ->
     }
 
     (width, height)
+}
+
+/// Place a node's icon tile inside its bounds: centered horizontally, under
+/// the label padding and — for a cylinder — under the lid.
+fn layout_icon(icon: &Icon, bounds: Bounds, shape: NodeShape) -> LayoutIcon {
+    let (width, height) = icon_tile_size(icon);
+    let lid = if shape == NodeShape::Cylinder { bounds.height * CYLINDER_LID_RATIO } else { 0.0 };
+    let tile = Bounds {
+        x: bounds.x + (bounds.width - width) / 2.0,
+        y: bounds.y + lid + NODE_LABEL_VERTICAL_PADDING / 2.0,
+        width,
+        height,
+    };
+    match icon {
+        Icon::Glyph(name) => LayoutIcon::Glyph { name: name.clone(), bounds: tile },
+        Icon::Text(text) => LayoutIcon::Text { text: text_icon_metrics(text).0, bounds: tile },
+    }
+}
+
+/// Move an icon tile with the node or container it belongs to.
+fn shifted_icon(icon: &LayoutIcon, x_shift: f64, y_shift: f64) -> LayoutIcon {
+    let bounds = match icon {
+        LayoutIcon::Glyph { bounds, .. } | LayoutIcon::Text { bounds, .. } => Bounds {
+            x: bounds.x + x_shift,
+            y: bounds.y + y_shift,
+            width: bounds.width,
+            height: bounds.height,
+        },
+    };
+    match icon {
+        LayoutIcon::Glyph { name, .. } => LayoutIcon::Glyph { name: name.clone(), bounds },
+        LayoutIcon::Text { text, .. } => LayoutIcon::Text { text: text.clone(), bounds },
+    }
 }
 
 fn compute_edge_geometry(
@@ -494,6 +603,9 @@ fn translate_layout(nodes: &mut [LayoutNode], edges: &mut [LayoutEdge], x_shift:
         node.center.y += y_shift;
         node.bounds.x += x_shift;
         node.bounds.y += y_shift;
+        if let Some(icon) = &node.icon {
+            node.icon = Some(shifted_icon(icon, x_shift, y_shift));
+        }
     }
     for edge in edges {
         for waypoint in &mut edge.waypoints {
@@ -556,7 +668,8 @@ pub fn layout(fc: &FlowchartAst, config: &LayoutConfig) -> LayoutResult {
     let node_sizes: Vec<(f64, f64)> = node_label_lines
         .iter()
         .zip(node_shapes.iter().copied())
-        .map(|(lines, shape)| node_size(lines, shape, config))
+        .zip(fc.nodes.iter())
+        .map(|((lines, shape), node)| node_size(lines, shape, node.icon.as_ref(), config))
         .collect();
 
     // Build forward adjacency and compute in-degrees
@@ -932,6 +1045,11 @@ pub fn layout(fc: &FlowchartAst, config: &LayoutConfig) -> LayoutResult {
             label: node_labels[i].clone(),
             label_lines: node_label_lines[i].clone(),
             style: node.style.clone(),
+            icon: node.icon.as_ref().map(|icon| layout_icon(
+                icon,
+                Bounds::from_center(centers[i], node_sizes[i].0, node_sizes[i].1),
+                node_shapes[i],
+            )),
         })
         .collect();
 
@@ -1072,6 +1190,8 @@ pub fn layout(fc: &FlowchartAst, config: &LayoutConfig) -> LayoutResult {
                 path_end,
                 final_tangent_angle,
                 label_anchor: label_position,
+                source_group: false,
+                target_group: false,
                 geometry_version: GEOMETRY_VERSION,
             }
         })
@@ -1148,37 +1268,30 @@ pub fn layout(fc: &FlowchartAst, config: &LayoutConfig) -> LayoutResult {
     // ── Subgraph containers ───────────────────────────────────────────
     // Compute container boxes bottom-up from member bounds, fit the canvas,
     // and resolve edges whose endpoints are container ids.
-    let subgraph_boxes = layout_subgraph_boxes(&fc.subgraphs, &final_nodes);
-    let mut container_shift_x = f64::MAX;
-    let mut container_shift_y = f64::MAX;
-    for box_bounds in &subgraph_boxes {
-        container_shift_x = container_shift_x.min(box_bounds.bounds.x);
-        container_shift_y = container_shift_y.min(box_bounds.bounds.y);
-    }
+    let mut subgraph_boxes = layout_subgraph_boxes(&fc.subgraphs, &final_nodes);
+    let container_shift_x = subgraph_boxes.iter().map(|box_item| box_item.bounds.x).fold(f64::MAX, f64::min);
+    let container_shift_y = subgraph_boxes.iter().map(|box_item| box_item.bounds.y).fold(f64::MAX, f64::min);
     if container_shift_x.is_finite() && (container_shift_x < padding || container_shift_y < padding) {
         let x_shift = (padding - container_shift_x).max(0.0);
         let y_shift = (padding - container_shift_y).max(0.0);
         translate_layout(&mut final_nodes, &mut final_edges, x_shift, y_shift);
-        for box_item in &subgraph_boxes {
-            // boxes are recomputed below from shifted nodes when needed; shift
-            // the recorded bounds directly here.
+        for box_item in &mut subgraph_boxes {
+            box_item.bounds.x += x_shift;
+            box_item.bounds.y += y_shift;
+            if let Some(icon) = &box_item.icon {
+                box_item.icon = Some(shifted_icon(icon, x_shift, y_shift));
+            }
         }
-        let shifted_boxes = subgraph_boxes
-            .iter()
-            .map(|item| LayoutSubgraphBox {
-                id: item.id.clone(),
-                label: item.label.clone(),
-                bounds: Bounds {
-                    x: item.bounds.x + x_shift,
-                    y: item.bounds.y + y_shift,
-                    width: item.bounds.width,
-                    height: item.bounds.height,
-                },
-            })
-            .collect::<Vec<_>>();
         final_width += x_shift;
         final_height += y_shift;
-        return finalize_flowchart_result(shifted_boxes, final_nodes, final_edges, final_width, final_height, fc);
+    }
+    // A container box reaches past its member nodes (padding and the title
+    // strip), so the diagram is sized around the boxes too. Without this the
+    // bottom border of a box whose members sit lowest is cut off by the
+    // viewport, and every nested level pushes it further out.
+    for box_item in &subgraph_boxes {
+        final_width = final_width.max(box_item.bounds.x + box_item.bounds.width + padding);
+        final_height = final_height.max(box_item.bounds.y + box_item.bounds.height + padding);
     }
 
     finalize_flowchart_result(subgraph_boxes, final_nodes, final_edges, final_width, final_height, fc)
@@ -1216,6 +1329,7 @@ fn finalize_flowchart_result(
                         label_lines: vec![],
                         style: None,
                         hidden: true,
+                        icon: None,
                     });
                 }
             }
@@ -1307,8 +1421,8 @@ fn layout_subgraph_boxes(
     subgraphs: &[xmermaid_parser::ast::Subgraph],
     nodes: &[LayoutNode],
 ) -> Vec<LayoutSubgraphBox> {
-    const CONTAINER_PADDING: f64 = 18.0;
     const TITLE_STRIP: f64 = 32.0;
+    const TITLE_ICON_INSET: f64 = 8.0;
 
     let mut boxes = Vec::new();
     for subgraph in subgraphs {
@@ -1333,15 +1447,32 @@ fn layout_subgraph_boxes(
             max_y = max_y.max(child.bounds.y + child.bounds.height);
         }
         if min_x.is_finite() {
+            let x = min_x - CONTAINER_PADDING;
+            let y = min_y - TITLE_STRIP;
+            // A glyph icon sits at the start of the title strip; the renderer
+            // starts the title text after it.
+            let icon = match subgraph.icon.as_ref() {
+                Some(Icon::Glyph(name)) => Some(LayoutIcon::Glyph {
+                    name: name.clone(),
+                    bounds: Bounds {
+                        x: x + TITLE_ICON_INSET,
+                        y: y + TITLE_ICON_INSET,
+                        width: SUBGRAPH_ICON_SIZE,
+                        height: SUBGRAPH_ICON_SIZE,
+                    },
+                }),
+                _ => None,
+            };
             boxes.push(LayoutSubgraphBox {
                 id: subgraph.id.clone().unwrap_or_else(|| subgraph.title.as_str().to_string()),
                 label: subgraph.title.clone(),
                 bounds: Bounds {
-                    x: min_x - CONTAINER_PADDING,
-                    y: min_y - TITLE_STRIP,
+                    x,
+                    y,
                     width: (max_x - min_x) + CONTAINER_PADDING * 2.0,
                     height: (max_y - min_y) + CONTAINER_PADDING * 2.0 + TITLE_STRIP,
                 },
+                icon,
             });
         }
         boxes.extend(child_boxes);

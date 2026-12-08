@@ -531,6 +531,31 @@ describe('support matrix production contract', () => {
     });
   });
 
+  it('admits the icon, group, relationship, and directive forms the parser draws', () => {
+    const source = [
+      'architecture-beta',
+      '  accTitle: Billing',
+      '  accDescr: Services and their groups',
+      '  title Billing',
+      '  group outer(cloud)[Outer]',
+      '  group inner[Inner] in outer',
+      '  group bare',
+      '  service db(database)',
+      '  service api "API"[API Gateway] in inner',
+      '  service plain[No icon] in outer',
+      '  service api--gw(logos:aws-lambda)[Other pack]',
+      '  junction j in outer',
+      '  db{group}:R -[uses]-> L:api',
+      "  db:T <-['quoted \"title\"']- B:j",
+      '  api--gw:R <--> L:bare',
+    ].join('\n');
+    expect(analyzeSupport(source)).toMatchObject({
+      diagramType: 'architecture',
+      status: 'partial',
+      unsupportedFeatures: [],
+    });
+  });
+
   it('keeps groups and alignment directives outside the Architecture subset', () => {
     // Alignment hints render (degraded): they are recorded in the AST and
     // reported as a warning, never as a blocking error.
@@ -962,11 +987,12 @@ const SUPPORT_RENDER_SAMPLES: Record<string, string> = {
   'xychart::acc.accessibility': 'xychart-beta\n  accTitle: T\n  accDescr: D\n  x-axis [a]\n  y-axis 0 --> 10\n  bar [1]',
 
   // architecture
-  'architecture::architecture.service': 'architecture-beta\n  service a(server)[A]',
-  'architecture::architecture.relationship': 'architecture-beta\n  service a(server)[A]\n  service b(database)[B]\n  a:R --> L:b',
-  'architecture::architecture.groups': 'architecture-beta\n  group g(system)[G]\n  service a(server)[A] in g',
-  'architecture::architecture.junctions': 'architecture-beta\n  junction j\n  service a(server)[A]\n  a:R --> L:j',
+  'architecture::architecture.service': 'architecture-beta\n  service a(server)[A]\n  service b "DB"[Database]\n  service c[No icon]\n  service d(logos:aws-lambda)[Other pack]\n  service api--gw(server)[Double hyphen]\n  a:R --> L:b',
+  'architecture::architecture.relationship': 'architecture-beta\n  group g(cloud)[G]\n  service a(server)[A] in g\n  service b(server)[B]\n  a{group}:R -[uses]-> L:b\n  a:T <-- B:b\n  a:L <--> R:b',
+  'architecture::architecture.groups': 'architecture-beta\n  group outer(cloud)[Outer]\n  group inner(server)[Inner] in outer\n  service a(server)[A] in inner\n  service b(server)[B] in outer\n  group empty(disk)[Empty]\n  a:R --> L:empty',
+  'architecture::architecture.junctions': 'architecture-beta\n  group g(cloud)[G]\n  junction j in g\n  service a(server)[A]\n  a:R --> L:j',
   'architecture::architecture.align': 'architecture-beta\n  service a(server)[A]\n  service b(server)[B]\n  align row a b',
+  'architecture::acc.accessibility': 'architecture-beta\n  accTitle: Billing\n  accDescr: Services and their groups\n  title Billing\n  service a(server)[A]',
 
   // block
   'block::block.grid': 'block-beta\n  columns 3\n  A B C',

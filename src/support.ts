@@ -897,15 +897,199 @@ function detectUnsupportedQuadrantFeatures(source: string): UnsupportedFeature[]
   return features;
 }
 
+/**
+ * Mermaid's architecture `ID` terminal, `[\w]([-\w]*\w)?`: a word character,
+ * then word characters or `-`, ending on a word character. `--` inside an id
+ * is legal. This mirrors the Rust parser's rule;
+ * `tests/architecture-real-wasm.test.ts` checks that anything the gate
+ * admits also parses.
+ */
+function isArchitectureId(value: string | undefined): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$/.test(value);
+}
+
+/** Mermaid's architecture `ARCH_ICON` terminal: `[\w-:]+`, e.g. `logos:aws-lambda`. */
+function isArchitectureIcon(value: string): boolean {
+  return /^[\w:-]+$/.test(value);
+}
+
+/**
+ * Walk the tail of a `service` / `group` / `junction` statement the way the
+ * parser does — `id (icon | "icon text")? [title]? (in <group>)`, in that
+ * order — and return false when it holds anything else. Every part after the
+ * id is optional; a group does not take icon text; a junction is only an id.
+ */
+function matchesArchitectureDeclaration(tail: string, kind: 'service' | 'group' | 'junction'): boolean {
+  let rest = tail.trim();
+  const id = /^[A-Za-z0-9_-]+/.exec(rest)?.[0];
+  if (!isArchitectureId(id)) return false;
+  rest = rest.slice(id.length).trimStart();
+
+  if (kind !== 'junction' && rest.startsWith('(')) {
+    const end = rest.indexOf(')');
+    if (end === -1 || !isArchitectureIcon(rest.slice(1, end))) return false;
+    rest = rest.slice(end + 1).trimStart();
+  } else if (kind === 'service' && (rest.startsWith('"') || rest.startsWith("'"))) {
+    const end = architectureQuotedEnd(rest);
+    if (end === -1) return false;
+    rest = rest.slice(end + 1).trimStart();
+  }
+
+  if (kind !== 'junction' && rest.startsWith('[')) {
+    const end = architectureTitleEnd(rest);
+    if (end === -1) return false;
+    rest = rest.slice(end + 1).trimStart();
+  }
+
+  if (rest === '') return true;
+  const parent = /^in\s+([A-Za-z0-9_-]+)\s*$/.exec(rest);
+  return isArchitectureId(parent?.[1]);
+}
+
+/** Index of the quote that closes the quoted string starting at `text[0]`. */
+function architectureQuotedEnd(text: string): number {
+  const quote = text[0];
+  for (let index = 1; index < text.length; index += 1) {
+    if (text[index] === '\\') {
+      index += 1;
+    } else if (text[index] === quote) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Index of the `]` that closes a title starting at `text[0] === '['`, or -1.
+ * A quoted title may contain `]` and may have whitespace before its bracket;
+ * an unquoted one ends at the first `]`.
+ */
+function architectureTitleEnd(text: string): number {
+  const inner = text.slice(1);
+  if (inner.startsWith('"') || inner.startsWith("'")) {
+    const quoteEnd = architectureQuotedEnd(inner);
+    if (quoteEnd !== -1) {
+      const gap = /^\s*/.exec(inner.slice(quoteEnd + 1))![0].length;
+      if (inner[quoteEnd + 1 + gap] === ']') return quoteEnd + 2 + gap;
+    }
+  }
+  const plainEnd = inner.indexOf(']');
+  return plainEnd === -1 ? -1 : plainEnd + 1;
+}
+
+/**
+ * Walk a relationship the way the parser reads its tokens:
+ * `id ({group})? :port (<)? (-- | - [title] -) (>)? port: id ({group})?`.
+ *
+ * Both ports are mandatory. `--` is one token, so its dashes must touch; a
+ * title is `[\w ]+` or a quoted string between two lone dashes. Splitting on
+ * `--` would not do, because an id may itself contain `--`.
+ */
+function matchesArchitectureRelationship(line: string): boolean {
+  let rest = line.trim();
+  // A token's characters may not be separated by whitespace; what follows
+  // one may be preceded by it, as in Mermaid's grammar.
+  const tight = (literal: string): boolean => {
+    if (!rest.startsWith(literal)) return false;
+    rest = rest.slice(literal.length).trimStart();
+    return true;
+  };
+  const take = (literal: string): boolean => {
+    rest = rest.trimStart();
+    return tight(literal);
+  };
+  const takeId = (): boolean => {
+    rest = rest.trimStart();
+    // Dashes that would end the run belong to the arrow, not the id.
+    const id = (/^[A-Za-z0-9_-]+/.exec(rest)?.[0] ?? '').replace(/-+$/, '');
+    if (!isArchitectureId(id)) return false;
+    rest = rest.slice(id.length);
+    return true;
+  };
+  const takePort = (): boolean => {
+    rest = rest.trimStart();
+    if (!/^[TBLR]/.test(rest)) return false;
+    rest = rest.slice(1).trimStart();
+    return true;
+  };
+  // A title follows its `[` directly: `\w` and spaces, or a quoted string.
+  const takeTitle = (): boolean => {
+    if (rest.startsWith('"') || rest.startsWith("'")) {
+      const end = architectureQuotedEnd(rest);
+      if (end === -1) return false;
+      rest = rest.slice(end + 1).trimStart();
+      return true;
+    }
+    const end = rest.indexOf(']');
+    if (end === -1 || !/^[\w ]+$/.test(rest.slice(0, end))) return false;
+    rest = rest.slice(end);
+    return true;
+  };
+
+  if (!takeId()) return false;
+  take('{group}');
+  if (!take(':') || !takePort()) return false;
+  take('<');
+  rest = rest.trimStart();
+  if (rest.startsWith('-') && rest.slice(1).trimStart().startsWith('[')) {
+    if (!tight('-') || !rest.startsWith('[')) return false;
+    // Nothing may trim the spaces that can be part of the title.
+    rest = rest.slice(1);
+    if (!takeTitle() || !take(']') || !take('-')) return false;
+  } else if (!rest.startsWith('--')) {
+    // `--` is one token: its dashes touch.
+    return false;
+  } else {
+    rest = rest.slice(2).trimStart();
+  }
+  take('>');
+  if (!takePort() || !take(':') || !takeId()) return false;
+  take('{group}');
+  return rest.trim() === '';
+}
+
 function detectUnsupportedArchitectureFeatures(source: string): UnsupportedFeature[] {
   const features: UnsupportedFeature[] = [];
+  // `accDescr { ... }` blocks and a leading `---` frontmatter block are
+  // metadata the parser strips as a unit, so their lines are skipped as a
+  // unit too. Frontmatter only counts before the first line of the diagram.
+  let inDescriptionBlock = false;
+  let inFrontmatter = false;
+  let seenContent = false;
   for (const line of linesWithRanges(source)) {
     const trimmed = line.text.trim();
-    if (!trimmed || trimmed.startsWith('%%') || /^(?:architecture(?:-beta)?)$/.test(trimmed)) continue;
-    const container = /^(?:service|group)\s+[A-Za-z0-9_]+\([A-Za-z0-9_]+\)\[[^\]\r\n]+\](?:\s+in\s+[A-Za-z0-9_]+)?$/.test(trimmed);
-    const junction = /^junction\s+[A-Za-z0-9_]+(?:\s+in\s+[A-Za-z0-9_]+)?$/.test(trimmed);
-    const alignment = /^align\s+(?:row|column)(?:\s+[A-Za-z0-9_]+)*$/.test(trimmed);
-    const relationship = /^[A-Za-z0-9_]+:[TBLR]\s*(?:--|-->|<-->|<--)\s*[TBLR]:[A-Za-z0-9_]+$/.test(trimmed);
+    if (inDescriptionBlock) {
+      if (trimmed === '}') inDescriptionBlock = false;
+      continue;
+    }
+    if (inFrontmatter) {
+      if (trimmed === '---') inFrontmatter = false;
+      continue;
+    }
+    if (!trimmed || trimmed.startsWith('%%')) continue;
+    if (!seenContent && trimmed === '---') {
+      inFrontmatter = true;
+      continue;
+    }
+    seenContent = true;
+    if (/^(?:architecture(?:-beta)?)$/.test(trimmed)) continue;
+    // `title <text>`, `accTitle:`, and `accDescr:` are metadata Mermaid keeps
+    // without drawing, like the `title` of the frontmatter above.
+    if (trimmed.startsWith('accTitle:') || trimmed.startsWith('accDescr:')) {
+      if (/^accDescr:\s*\{$/.test(trimmed)) inDescriptionBlock = true;
+      continue;
+    }
+    if (/^accDescr\s*\{$/.test(trimmed)) {
+      inDescriptionBlock = true;
+      continue;
+    }
+    const [keyword, tail] = splitKeyword(trimmed);
+    if (keyword === 'title') continue;
+    const declaration = (keyword === 'service' || keyword === 'group' || keyword === 'junction')
+      && matchesArchitectureDeclaration(tail, keyword);
+    const alignment = keyword === 'align' && /^align\s+(?:row|column)(?:\s+[A-Za-z0-9_-]+)*$/.test(trimmed)
+      && trimmed.split(/\s+/).slice(2).every(isArchitectureId);
+    const relationship = matchesArchitectureRelationship(trimmed);
     if (alignment) {
       // The hint is parsed and kept in the AST, but the delegated flowchart
       // layout cannot force row/column grouping: degrade with a warning
@@ -918,16 +1102,22 @@ function detectUnsupportedArchitectureFeatures(source: string): UnsupportedFeatu
       ));
       continue;
     }
-    if (!container && !junction && !relationship) {
+    if (!declaration && !relationship) {
       features.push(unsupportedSyntax(
         'architecture.advanced',
         line,
-        'Architecture configuration, icon glyphs, and nested groups are not supported yet.',
+        'Architecture statements must be service, group, junction, or align declarations, title directives, or id:port -- id:port relationships.',
         'error',
       ));
     }
   }
   return features;
+}
+
+/** Split `keyword <tail>` at the first run of whitespace; no keyword yields the whole text. */
+function splitKeyword(statement: string): [string, string] {
+  const match = /^(\S+)(?:\s+([\s\S]*))?$/.exec(statement);
+  return match ? [match[1]!, match[2] ?? ''] : [statement, ''];
 }
 
 function detectUnsupportedBlockFeatures(source: string): UnsupportedFeature[] {
@@ -1229,8 +1419,8 @@ function partialZenUml(): DiagramSupportEntry { return { diagramType: 'zenuml', 
 function partialSankey(): DiagramSupportEntry { return { diagramType: 'sankey', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'sankey.csv', label: 'three-column weighted CSV records', status: 'supported' }, { id: 'sankey.dag', label: 'acyclic weighted flows', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'sankey.invalidCsv', label: 'malformed CSV and non-three-column records', status: 'unsupported' }, { id: 'sankey.invalidValue', label: 'zero, negative, and non-finite weights', status: 'unsupported' }, { id: 'sankey.cycle', label: 'cyclic flow graphs', status: 'unsupported' }, { id: 'sankey.config', label: 'config:/YAML blocks with showValues drawing link values (unknown keys ignored with a warning)', status: 'supported' }, { id: 'sankey.advanced', label: 'custom node styling', status: 'unsupported' }] }; }
 function partialQuadrant(): DiagramSupportEntry { return { diagramType: 'quadrant', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'quadrant.axes', label: 'title, axis labels, and quadrant captions', status: 'supported' }, { id: 'quadrant.points', label: 'normalized [0, 1] coordinate points', status: 'supported' }, { id: 'quadrant.point-styling', label: 'direct radius, color, stroke-color, and stroke-width point styles', status: 'supported' }, { id: 'quadrant.point-links', label: 'point-to-point connectors (A --> B) accepted; endpoints render, connector line not drawn', status: 'supported' }, { id: 'quadrant.classes', label: 'classDef definitions (color or fill) and leading or trailing :::class point references', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'quadrant.advanced', label: 'front-matter configuration and theme variables', status: 'unsupported' }] }; }
 function partialXyChart(): DiagramSupportEntry { return { diagramType: 'xychart', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'xychart.categorical-axis', label: 'categorical x-axis labels (with optional titles) and numeric y-axis ranges', status: 'supported' }, { id: 'xychart.numeric-axis', label: 'numeric x-axis ranges and auto y-axis ranges from data', status: 'supported' }, { id: 'xychart.horizontal', label: 'horizontal XY chart orientation', status: 'supported' }, { id: 'xychart.axis-titles', label: 'quoted or unquoted x/y-axis titles', status: 'supported' }, { id: 'xychart.bar-line-series', label: 'ordered bar and line series', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'xychart.advanced', label: 'front-matter configuration, data labels, named series legends, and theme variables', status: 'unsupported' }] }; }
-function partialArchitecture(): DiagramSupportEntry { return { diagramType: 'architecture', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'architecture.service', label: 'labeled services with validated icon identifiers, including `in <group>` membership', status: 'supported' }, { id: 'architecture.relationship', label: 'direct port-to-port lines, target arrows, and bidirectional arrows', status: 'supported' }, { id: 'architecture.groups', label: 'group containers rendered as labeled boxes', status: 'supported' }, { id: 'architecture.junctions', label: 'junction nodes, including `in <group>` membership', status: 'supported' }, { id: 'architecture.align', label: 'align row/column hints parsed and recorded; the delegated layout does not enforce them (non-blocking warning)', status: 'supported' }], unsupportedSyntax: [{ id: 'architecture.advanced', label: 'configuration, icon glyphs, and nested groups', status: 'unsupported' }] }; }
 function partialBlock(): DiagramSupportEntry { return { diagramType: 'block', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'block.grid', label: 'flat rows, columns, and span declarations', status: 'supported' }, { id: 'block.nested', label: 'named and anonymous composite blocks (block:id[:span] ... end) that own their nested columns, rows, and spans', status: 'supported' }, { id: 'block.relationship', label: 'direct -- and --> relationships between declared blocks at any nesting depth', status: 'supported' }], unsupportedSyntax: [{ id: 'block.advanced', label: 'block arrows, custom shapes, classes, styles, configuration, and edge labels', status: 'unsupported' }] }; }
+function partialArchitecture(): DiagramSupportEntry { return { diagramType: 'architecture', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'architecture.service', label: 'services with an optional icon (`cloud`, `database`, `disk`, `internet`, `server` glyphs; other names show `?`), optional icon text, optional title, and `in <group>` membership', status: 'supported' }, { id: 'architecture.relationship', label: 'relationships between services and groups: `--`, `-->`, `<--`, `<-->`, an optional `-[title]` label, and `{group}` ends that attach to the enclosing group border', status: 'supported' }, { id: 'architecture.groups', label: 'group containers rendered as labeled boxes with an optional title icon, nested through `in <parent>`; an empty group is a dashed box', status: 'supported' }, { id: 'architecture.junctions', label: 'junction nodes, including `in <group>` membership', status: 'supported' }, { id: 'architecture.align', label: 'align row/column hints parsed and recorded; the delegated layout does not enforce them (non-blocking warning)', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description; the `title` directive is kept as metadata and not drawn', status: 'supported' }], unsupportedSyntax: [{ id: 'architecture.advanced', label: 'configuration, icon packs beyond the five built-in glyphs, and enforced port sides (lines attach where the layout routes them)', status: 'unsupported' }] }; }
 function partialKanban(): DiagramSupportEntry { return { diagramType: 'kanban', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'kanban.columns', label: 'ordered columns with bracketed or bare labels (ASCII or non-ASCII identifiers)', status: 'supported' }, { id: 'kanban.tasks', label: 'space-indented tasks within columns', status: 'supported' }, { id: 'kanban.metadata', label: 'task `@{ }` metadata: ticket on the card label, assigned/priority as a subtitle line (unknown keys ignored with a warning)', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'kanban.advanced', label: 'YAML configuration, ticketBaseUrl, custom styles, and metadata keys beyond `ticket`', status: 'unsupported' }] }; }
 function partialTreemap(): DiagramSupportEntry { return { diagramType: 'treemap', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'treemap.hierarchy', label: 'quoted category hierarchy indented by a consistent space step (depth is relative)', status: 'supported' }, { id: 'treemap.leaf-value', label: 'positive numeric leaf values', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'treemap.advanced', label: 'YAML configuration, classes, and styles', status: 'unsupported' }] }; }
 function partialRadar(): DiagramSupportEntry { return { diagramType: 'radar', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'radar.axes', label: 'three or more named axes', status: 'supported' }, { id: 'radar.curves', label: 'finite numeric curves with matching axis values', status: 'supported' }, { id: 'radar.range', label: 'title and min/max numeric range', status: 'supported' }, { id: 'radar.graticule', label: 'graticule circle or polygon ring shape with ticks count', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'radar.advanced', label: 'YAML configuration, classes, styles, and showLegend legends', status: 'unsupported' }] }; }

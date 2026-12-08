@@ -1589,71 +1589,68 @@ impl<'a> Parser<'a> {
         let mut groups = Vec::new();
         let mut junctions = Vec::new();
         let mut alignments = Vec::new();
+        let mut title = Label::default();
         for statement in lines {
-            if let Some(value) = statement.strip_prefix("group ") {
-                let group = parse_architecture_service(value)?;
-                if groups.iter().any(|known: &ArchitectureGroup| known.id == group.id) {
-                    return Err(ParseError::UnexpectedToken(format!("Duplicate architecture group id: {}", group.id)));
-                }
-                groups.push(ArchitectureGroup { id: group.id, icon: group.icon, label: group.label });
-                continue;
-            }
-            if let Some(value) = statement.strip_prefix("align ") {
-                // Members are validated after the loop: Mermaid accepts an
-                // alignment before the services it names.
-                alignments.push(parse_architecture_alignment(value)?);
-                continue;
-            }
-            if let Some(value) = statement.strip_prefix("junction ") {
-                let (id, group) = match value.split_once(" in ") {
-                    Some((id, group_id)) => {
-                        let group_id = group_id.trim();
-                        if !groups.iter().any(|group: &ArchitectureGroup| group.id == group_id) {
-                            return Err(ParseError::UnexpectedToken(format!("Architecture junction references an undeclared group: {}", statement)));
-                        }
-                        (id.trim(), Some(group_id.to_string()))
-                    }
-                    None => (value.trim(), None),
-                };
-                if !architecture_identifier(id) {
-                    return Err(ParseError::UnexpectedToken(format!("Architecture junctions require an identifier: {}", statement)));
-                }
-                if junctions.iter().any(|known: &ArchitectureJunction| known.id == id) {
-                    return Err(ParseError::UnexpectedToken(format!("Duplicate architecture junction id: {}", id)));
-                }
-                junctions.push(ArchitectureJunction { id: id.to_string(), group });
-                continue;
-            }
-            if let Some(value) = statement.strip_prefix("service ") {
-                // `service id(icon)[label] in <group>`
-                let (declaration, group) = match value.split_once(" in ") {
-                    Some((declaration, group_id)) => {
-                        let group_id = group_id.trim();
-                        if !groups.iter().any(|group: &ArchitectureGroup| group.id == group_id) {
-                            return Err(ParseError::UnexpectedToken(format!("Architecture service references an undeclared group: {}", statement)));
-                        }
-                        (declaration, Some(group_id.to_string()))
-                    }
-                    None => (value, None),
-                };
-                let mut service = parse_architecture_service(declaration)?;
-                service.group = group;
-                if services.iter().any(|known: &ArchitectureService| known.id == service.id) {
-                    return Err(ParseError::UnexpectedToken(format!("Duplicate architecture service id: {}", service.id)));
-                }
-                services.push(service);
-                continue;
-            }
-            let relationship = parse_architecture_relationship(statement)?;
-            let resolves = |endpoint: &str| {
-                services.iter().any(|service: &ArchitectureService| service.id == endpoint)
-                    || junctions.iter().any(|junction: &ArchitectureJunction| junction.id == endpoint)
-                    || groups.iter().any(|group: &ArchitectureGroup| group.id == endpoint)
+            // `keyword <rest>`; anything else is a relationship. Splitting on
+            // the first whitespace (not a fixed `"group "` prefix) also keeps
+            // tab-separated keywords working.
+            let (keyword, value) = statement
+                .split_once(char::is_whitespace)
+                .map_or((statement, ""), |(keyword, value)| (keyword, value.trim()));
+            let is_node = |id: &str| {
+                services.iter().any(|service: &ArchitectureService| service.id == id)
+                    || junctions.iter().any(|junction: &ArchitectureJunction| junction.id == id)
             };
-            if !resolves(&relationship.from) || !resolves(&relationship.to) {
-                return Err(ParseError::UnexpectedToken(format!("Architecture relationships require previously declared services, junctions, or groups: {}", statement)));
+            let is_taken = |id: &str| is_node(id) || groups.iter().any(|group: &ArchitectureGroup| group.id == id);
+            match keyword {
+                "group" => {
+                    let declaration = parse_architecture_declaration(value, ArchitectureEntity::Group, &groups, &is_node)?;
+                    if is_taken(&declaration.id) {
+                        return Err(ParseError::UnexpectedToken(format!("Duplicate architecture group id: {}", declaration.id)));
+                    }
+                    groups.push(ArchitectureGroup {
+                        id: declaration.id,
+                        icon: declaration.icon,
+                        label: declaration.title,
+                        group: declaration.group,
+                    });
+                }
+                "junction" => {
+                    let junction = parse_architecture_junction(value, &groups, &is_node)?;
+                    if is_taken(&junction.id) {
+                        return Err(ParseError::UnexpectedToken(format!("Duplicate architecture junction id: {}", junction.id)));
+                    }
+                    junctions.push(junction);
+                }
+                "service" => {
+                    let service = parse_architecture_declaration(value, ArchitectureEntity::Service, &groups, &is_node)?;
+                    if is_taken(&service.id) {
+                        return Err(ParseError::UnexpectedToken(format!("Duplicate architecture service id: {}", service.id)));
+                    }
+                    services.push(ArchitectureService {
+                        id: service.id,
+                        icon: service.icon,
+                        icon_text: service.icon_text,
+                        label: service.title,
+                        group: service.group,
+                    });
+                }
+                "align" => {
+                    // Members are validated after the loop: Mermaid accepts an
+                    // alignment before the services it names.
+                    alignments.push(parse_architecture_alignment(value)?);
+                }
+                // `title <text>` is diagram metadata: Mermaid keeps the last
+                // declaration and draws none of them.
+                "title" => title = Label::sanitize(value.trim().trim_matches('"')),
+                _ => {
+                    let relationship = parse_architecture_relationship(statement)?;
+                    if !is_taken(&relationship.from) || !is_taken(&relationship.to) {
+                        return Err(ParseError::UnexpectedToken(format!("Architecture relationships require previously declared services, junctions, or groups: {}", statement)));
+                    }
+                    relationships.push(relationship);
+                }
             }
-            relationships.push(relationship);
         }
         if services.is_empty() { return Err(ParseError::EmptyInput); }
         for alignment in &alignments {
@@ -1669,7 +1666,7 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        Ok(DiagramAst::Architecture(ArchitectureAst { services, relationships, groups, junctions, alignments }))
+        Ok(DiagramAst::Architecture(ArchitectureAst { services, relationships, groups, junctions, alignments, title }))
     }
 
     fn parse_block(&self) -> Result<DiagramAst, ParseError> {
@@ -1951,7 +1948,7 @@ impl<'a> Parser<'a> {
             if let Some(index) = active_lane {
                 let (id, label) = parse_swimlane_node(statement)?;
                 if nodes.iter().any(|node: &Node| node.id == id) { return Err(ParseError::UnexpectedToken(format!("Duplicate swimlane node: {}", id))); }
-                lanes[index].nodes.push(id.clone()); nodes.push(Node { id, label: Some(label), shape: NodeShape::Rounded, classes: vec![], styles: vec![], style: None }); continue;
+                lanes[index].nodes.push(id.clone()); nodes.push(Node { id, label: Some(label), shape: NodeShape::Rounded, classes: vec![], styles: vec![], style: None, icon: None }); continue;
             }
             edges.push(parse_swimlane_edge(statement)?);
         }
@@ -2762,6 +2759,7 @@ impl<'a> Parser<'a> {
             id: declared_id,
             nodes: sg_nodes,
             subgraphs: sg_subgraphs,
+            icon: None,
         })
     }
 
@@ -2789,6 +2787,7 @@ impl<'a> Parser<'a> {
                 classes: Vec::new(),
                 styles: Vec::new(),
                 style: None,
+                icon: None,
             });
             seen.insert(id);
         }
@@ -4823,53 +4822,375 @@ fn parse_architecture_alignment(value: &str) -> Result<ArchitectureAlignment, Pa
     Ok(ArchitectureAlignment { direction, members })
 }
 
-fn parse_architecture_service(value: &str) -> Result<ArchitectureService, ParseError> {
-    let (id, rest) = value.split_once('(').ok_or_else(|| ParseError::UnexpectedToken(format!("Architecture services require id(icon)[label] syntax: {}", value)))?;
-    let (icon, label) = rest.split_once(')').ok_or_else(|| ParseError::UnexpectedToken(format!("Architecture services require a closing icon delimiter: {}", value)))?;
-    let id = id.trim();
-    let icon = icon.trim();
-    let label = label.trim().strip_prefix('[').and_then(|item| item.strip_suffix(']')).map(str::trim).unwrap_or("");
-    if !architecture_identifier(id) || !architecture_identifier(icon) || label.is_empty() {
-        return Err(ParseError::UnexpectedToken(format!("Architecture services require id(icon)[label] syntax: {}", value)));
-    }
-    Ok(ArchitectureService { id: id.to_string(), icon: icon.to_string(), label: Label::sanitize(label), group: None })
+/// Which container declaration a statement's tail belongs to.
+#[derive(Clone, Copy, PartialEq)]
+enum ArchitectureEntity {
+    Service,
+    Group,
 }
 
-fn parse_architecture_relationship(statement: &str) -> Result<ArchitectureRelationship, ParseError> {
-    let (from, to, arrow_at_target, arrow_at_source) = if let Some((from, to)) = statement.split_once("<-->") {
-        (from, to, true, true)
-    } else if let Some((from, to)) = statement.split_once("-->") {
-        (from, to, true, false)
-    } else if let Some((from, to)) = statement.split_once("--") {
-        (from, to, false, false)
+impl ArchitectureEntity {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Service => "service",
+            Self::Group => "group",
+        }
+    }
+}
+
+/// One parsed `service`/`group` declaration, before it is recorded in the AST.
+struct ArchitectureDeclaration {
+    id: String,
+    icon: Option<String>,
+    icon_text: Option<Label>,
+    title: Label,
+    group: Option<String>,
+}
+
+/// Parse the tail of a `service` or `group` statement.
+///
+/// Mermaid's grammar is `id (icon | "icon text")? [title]? (in <parent>)` for
+/// a service and `id (icon)? [title]? (in <parent>)` for a group, in that
+/// fixed order; every part after the id is optional, and a group does not
+/// take icon text. The parts are taken one at a time instead of splitting on
+/// `" in "`, because a title such as `[Built in Rust]` contains that word.
+fn parse_architecture_declaration(
+    value: &str,
+    entity: ArchitectureEntity,
+    groups: &[ArchitectureGroup],
+    is_node: &impl Fn(&str) -> bool,
+) -> Result<ArchitectureDeclaration, ParseError> {
+    let value = value.trim();
+    let (id, rest) = architecture_take_identifier(value)
+        .ok_or_else(|| ParseError::UnexpectedToken(format!("Architecture {}s require an identifier: {}", entity.name(), value)))?;
+    let mut rest = rest.trim_start();
+    let mut icon = None;
+    let mut icon_text = None;
+    if let Some(after) = rest.strip_prefix('(') {
+        let (name, after) = after
+            .split_once(')')
+            .ok_or_else(|| ParseError::UnexpectedToken(format!("Architecture icons require a closing parenthesis: {}", value)))?;
+        if !architecture_icon_identifier(name) {
+            return Err(ParseError::UnexpectedToken(format!(
+                "Architecture icons accept word characters, '-', and ':' only: {}",
+                value
+            )));
+        }
+        icon = Some(name.to_string());
+        rest = after;
+    } else if rest.starts_with('"') || rest.starts_with('\'') {
+        let (text, after) = architecture_take_quoted(rest)
+            .ok_or_else(|| ParseError::UnexpectedToken(format!("Architecture icon text requires a closing quote: {}", value)))?;
+        if entity == ArchitectureEntity::Group {
+            return Err(ParseError::UnexpectedToken(format!(
+                "Architecture groups take id(icon)[title], not icon text: {}",
+                value
+            )));
+        }
+        // Mermaid treats empty icon text as "no icon", so an empty string is
+        // recorded as absent rather than as a blank tile.
+        icon_text = (!text.is_empty()).then(|| Label::sanitize(&text));
+        rest = after;
+    }
+    rest = rest.trim_start();
+    let title = if let Some(after) = rest.strip_prefix('[') {
+        let (title, after) = architecture_take_title(after)
+            .ok_or_else(|| ParseError::UnexpectedToken(format!("Architecture titles require a closing bracket: {}", value)))?;
+        rest = after;
+        Label::sanitize(&title)
     } else {
-        return Err(ParseError::UnexpectedToken(format!("Architecture relationships require --, -->, or <--> syntax: {}", statement)));
+        Label::default()
     };
-    let from = parse_architecture_source_endpoint(from)?;
-    let to = parse_architecture_target_endpoint(to)?;
-    Ok(ArchitectureRelationship { from, to, arrow_at_target, arrow_at_source })
-}
-
-fn parse_architecture_source_endpoint(value: &str) -> Result<String, ParseError> {
-    let (id, side) = value.trim().split_once(':').ok_or_else(|| ParseError::UnexpectedToken(format!("Architecture relationship endpoints require id:T|B|L|R syntax: {}", value)))?;
-    let id = id.trim();
-    if !architecture_identifier(id) || !matches!(side.trim(), "T" | "B" | "L" | "R") {
-        return Err(ParseError::UnexpectedToken(format!("Architecture relationship endpoints require id:T|B|L|R syntax: {}", value)));
+    let (parent, rest) = architecture_take_parent(rest)?;
+    if !rest.trim().is_empty() {
+        return Err(ParseError::UnexpectedToken(format!(
+            "Unexpected text after the architecture {} declaration: {}",
+            entity.name(),
+            value
+        )));
     }
-    Ok(id.to_string())
+    let group = resolve_architecture_parent(parent.as_deref(), groups, is_node, value)?;
+    Ok(ArchitectureDeclaration { id: id.to_string(), icon, icon_text, title, group })
 }
 
-fn parse_architecture_target_endpoint(value: &str) -> Result<String, ParseError> {
-    let (side, id) = value.trim().split_once(':').ok_or_else(|| ParseError::UnexpectedToken(format!("Architecture relationship targets require T|B|L|R:id syntax: {}", value)))?;
-    let id = id.trim();
-    if !matches!(side.trim(), "T" | "B" | "L" | "R") || !architecture_identifier(id) {
-        return Err(ParseError::UnexpectedToken(format!("Architecture relationship targets require T|B|L|R:id syntax: {}", value)));
+/// Parse the tail of a `junction` statement: `id` and an optional `in <group>`.
+fn parse_architecture_junction(
+    value: &str,
+    groups: &[ArchitectureGroup],
+    is_node: &impl Fn(&str) -> bool,
+) -> Result<ArchitectureJunction, ParseError> {
+    let value = value.trim();
+    let (id, rest) = architecture_take_identifier(value)
+        .ok_or_else(|| ParseError::UnexpectedToken(format!("Architecture junctions require an identifier: {}", value)))?;
+    let (parent, rest) = architecture_take_parent(rest)?;
+    if !rest.trim().is_empty() {
+        return Err(ParseError::UnexpectedToken(format!(
+            "Unexpected text after the architecture junction declaration: {}",
+            value
+        )));
     }
-    Ok(id.to_string())
+    Ok(ArchitectureJunction { id: id.to_string(), group: resolve_architecture_parent(parent.as_deref(), groups, is_node, value)? })
 }
 
+/// Take the optional `in <group>` that ends a declaration, returning the
+/// parent id and whatever follows it.
+fn architecture_take_parent(rest: &str) -> Result<(Option<String>, &str), ParseError> {
+    let rest = rest.trim_start();
+    let Some(after) = rest.strip_prefix("in") else {
+        return Ok((None, rest));
+    };
+    // `in` is the keyword only when whitespace follows it; otherwise it is the
+    // start of some other word and the statement has trailing text.
+    if !after.starts_with(char::is_whitespace) {
+        return Ok((None, rest));
+    }
+    let after = after.trim_start();
+    let (parent, tail) = after.split_once(char::is_whitespace).unwrap_or((after, ""));
+    if !architecture_identifier(parent) {
+        return Err(ParseError::UnexpectedToken(format!(
+            "Architecture 'in <group>' requires a group identifier: in {}",
+            after
+        )));
+    }
+    Ok((Some(parent.to_string()), tail))
+}
+
+/// Resolve a declared `in <group>`: the parent must be a group declared
+/// earlier, so nesting can never form a cycle and can never place a node
+/// inside a service or junction.
+fn resolve_architecture_parent(
+    parent: Option<&str>,
+    groups: &[ArchitectureGroup],
+    is_node: &impl Fn(&str) -> bool,
+    statement: &str,
+) -> Result<Option<String>, ParseError> {
+    let Some(parent) = parent else {
+        return Ok(None);
+    };
+    if !groups.iter().any(|group: &ArchitectureGroup| group.id == parent) {
+        let reason = if is_node(parent) { "is not a group" } else { "is not declared before use" };
+        return Err(ParseError::UnexpectedToken(format!(
+            "Architecture 'in {parent}' must name a group declared earlier, but '{parent}' {reason}: {statement}"
+        )));
+    }
+    Ok(Some(parent.to_string()))
+}
+
+/// Take an identifier from the start of `value`, returning it and the rest.
+fn architecture_take_identifier(value: &str) -> Option<(&str, &str)> {
+    let end = value
+        .find(|character: char| !(character.is_ascii_alphanumeric() || character == '_' || character == '-'))
+        .unwrap_or(value.len());
+    let (id, rest) = value.split_at(end);
+    architecture_identifier(id).then_some((id, rest))
+}
+
+/// Take a quoted string from the start of `value`, returning its unescaped
+/// text and the rest. Mermaid unescapes `\"` and `\'` to the quote they name;
+/// every other backslash sequence is kept as written.
+fn architecture_take_quoted(value: &str) -> Option<(String, &str)> {
+    let quote = value.chars().next()?;
+    if quote != '"' && quote != '\'' {
+        return None;
+    }
+    let mut text = String::new();
+    let mut characters = value[quote.len_utf8()..].chars();
+    while let Some(character) = characters.next() {
+        match character {
+            '\\' => match characters.next() {
+                Some(escaped @ ('"' | '\'')) => text.push(escaped),
+                Some(escaped) => {
+                    text.push('\\');
+                    text.push(escaped);
+                }
+                None => return None,
+            },
+            character if character == quote => return Some((text, characters.as_str())),
+            character => text.push(character),
+        }
+    }
+    None
+}
+
+/// Take the text of a bracketed title, returning it and the rest after `]`.
+///
+/// A quoted title may contain `]`; Mermaid's converter strips the outer
+/// quotes and unescapes `\"`/`\'`. An unquoted title runs to the first `]`.
+fn architecture_take_title(value: &str) -> Option<(String, &str)> {
+    if value.starts_with('"') || value.starts_with('\'') {
+        if let Some((title, rest)) = architecture_take_quoted(value) {
+            return rest.trim_start().strip_prefix(']').map(|after| (title.trim().to_string(), after));
+        }
+    }
+    let end = value.find(']')?;
+    let (title, rest) = value.split_at(end);
+    Some((title.trim().to_string(), &rest[1..]))
+}
+
+/// Parse one relationship by reading its tokens from both ends of the arrow.
+///
+/// Mermaid's grammar is `ID {group}? :dir (into)? (-- | - title -) (into)?
+/// dir: ID {group}?`. Splitting on `--` would not do: an identifier may itself
+/// contain `--` (`api--gateway`), so the left end is read up to its port first.
+fn parse_architecture_relationship(statement: &str) -> Result<ArchitectureRelationship, ParseError> {
+    let syntax = || {
+        ParseError::UnexpectedToken(format!(
+            "Architecture relationships use id{{group}}?:T|B|L|R (--|-->|<--|<-->|-[title]->) T|B|L|R:id{{group}}? syntax: {statement}"
+        ))
+    };
+    let mut cursor = ArchitectureCursor::new(statement);
+    let from = architecture_take_cursor_identifier(&mut cursor).ok_or_else(syntax)?;
+    let from_group = cursor.take("{group}");
+    if !cursor.take(":") || !cursor.take_port() {
+        return Err(syntax());
+    }
+    // `<--` puts an arrowhead on the left-hand service.
+    let arrow_at_source = cursor.take("<");
+    cursor.skip_whitespace();
+    // `--` is one token; a title sits between two lone dashes.
+    let titled = cursor.rest.starts_with('-') && cursor.rest[1..].trim_start().starts_with('[');
+    let title = if titled {
+        // The title opens right after its bracket: nothing may trim the
+        // spaces that can be part of it.
+        if !cursor.take_tight("-") {
+            return Err(syntax());
+        }
+        match cursor.rest.strip_prefix('[') {
+            Some(rest) => cursor.rest = rest,
+            None => return Err(syntax()),
+        }
+        let title = architecture_take_edge_title(&mut cursor).ok_or_else(syntax)?;
+        if !cursor.take("]") || !cursor.take("-") {
+            return Err(syntax());
+        }
+        title
+    } else if cursor.rest.starts_with("--") {
+        // `--` is one token: its dashes touch.
+        cursor.rest = &cursor.rest[2..];
+        cursor.skip_whitespace();
+        Label::default()
+    } else {
+        return Err(syntax());
+    };
+    let arrow_at_target = cursor.take(">");
+    if !cursor.take_port() || !cursor.take(":") {
+        return Err(syntax());
+    }
+    let to = architecture_take_cursor_identifier(&mut cursor).ok_or_else(syntax)?;
+    let to_group = cursor.take("{group}");
+    cursor.skip_whitespace();
+    if !cursor.is_empty() {
+        return Err(syntax());
+    }
+    Ok(ArchitectureRelationship { from, to, arrow_at_target, arrow_at_source, title, from_group, to_group })
+}
+
+/// A cursor over the tokens of one relationship. Mermaid's lexer hides the
+/// whitespace between tokens, so `take` skips it; the two dashes of `--` are
+/// one token and must touch.
+struct ArchitectureCursor<'a> {
+    rest: &'a str,
+}
+
+impl<'a> ArchitectureCursor<'a> {
+    fn new(statement: &'a str) -> Self {
+        Self { rest: statement.trim_start() }
+    }
+
+    fn skip_whitespace(&mut self) {
+        self.rest = self.rest.trim_start();
+    }
+
+    fn is_empty(&self) -> bool {
+        self.rest.is_empty()
+    }
+
+    fn take(&mut self, literal: &str) -> bool {
+        self.skip_whitespace();
+        self.take_tight(literal)
+    }
+
+    fn take_tight(&mut self, literal: &str) -> bool {
+        match self.rest.strip_prefix(literal) {
+            Some(rest) => {
+                self.rest = rest.trim_start();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// A port letter `T|B|L|R`.
+    fn take_port(&mut self) -> bool {
+        self.skip_whitespace();
+        match self.rest.chars().next() {
+            Some(port @ ('T' | 'B' | 'L' | 'R')) => {
+                self.rest = &self.rest[port.len_utf8()..];
+                self.skip_whitespace();
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Take an `ID` at the cursor: the word/`-` run that ends on a word character.
+/// Trailing dashes are the start of the arrow and stay in the cursor.
+fn architecture_take_cursor_identifier(cursor: &mut ArchitectureCursor) -> Option<String> {
+    cursor.skip_whitespace();
+    let end = cursor
+        .rest
+        .find(|character: char| !(character.is_ascii_alphanumeric() || character == '_' || character == '-'))
+        .unwrap_or(cursor.rest.len());
+    let id = cursor.rest[..end].trim_end_matches('-');
+    if !architecture_identifier(id) {
+        return None;
+    }
+    cursor.rest = &cursor.rest[id.len()..];
+    Some(id.to_string())
+}
+
+/// Take the text of an edge title that follows `-[`, leaving its closing `]`.
+///
+/// An unquoted title is `[\w ]+`, spaces included. A quoted one may hold any
+/// text and must open right after the bracket; Mermaid strips its quotes and
+/// unescapes `\"` and `\'`.
+fn architecture_take_edge_title(cursor: &mut ArchitectureCursor) -> Option<Label> {
+    if cursor.rest.starts_with('"') || cursor.rest.starts_with('\'') {
+        let (text, rest) = architecture_take_quoted(cursor.rest)?;
+        cursor.rest = rest.trim_start();
+        return cursor.rest.starts_with(']').then(|| Label::sanitize(text.trim()));
+    }
+    let end = cursor.rest.find(']')?;
+    let text = &cursor.rest[..end];
+    let plain = !text.is_empty()
+        && text.chars().all(|character: char| character.is_ascii_alphanumeric() || character == '_' || character == ' ');
+    if !plain {
+        return None;
+    }
+    // The closing `]` is the caller's to take.
+    cursor.rest = &cursor.rest[end..];
+    Some(Label::sanitize(text.trim()))
+}
+
+/// Mermaid's architecture `ID` terminal `[\w]([-\w]*\w)?`: a word character,
+/// then word characters or `-`, ending on a word character. `--` inside an
+/// identifier is legal; one that ends on a dash is not.
 fn architecture_identifier(value: &str) -> bool {
-    !value.is_empty() && value.chars().all(|character| character.is_ascii_alphanumeric() || character == '_')
+    let is_word = |character: char| character.is_ascii_alphanumeric() || character == '_';
+    let mut characters = value.chars();
+    matches!(characters.next(), Some(character) if is_word(character))
+        && characters.all(|character| is_word(character) || character == '-')
+        && value.ends_with(is_word)
+}
+
+/// Mermaid's architecture `ARCH_ICON` terminal: `[\w-:]+`, e.g. `cloud`,
+/// `disk`, or a prefixed icon set name such as `logos:aws-lambda`.
+fn architecture_icon_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value.chars().all(|character: char| {
+            character.is_ascii_alphanumeric() || character == '_' || character == '-' || character == ':'
+        })
 }
 
 fn split_block_cells(statement: &str) -> Result<Vec<String>, ParseError> {

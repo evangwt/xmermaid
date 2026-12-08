@@ -1,8 +1,9 @@
-// Font Awesome label icon rendering, at the renderer level (no WASM).
+// Font Awesome label and icon tile rendering, at the renderer level (no WASM).
 import { beforeAll, describe, expect, it } from 'vitest';
 import { icons as fontAwesome } from '@iconify-json/fa';
 import { SVGRenderer } from '../src/renderer/svg';
-import type { LayoutNode, LayoutResult } from '../src/types/layout';
+import { DEFAULT_THEME, LIGHT_THEME } from '../src/types/theme';
+import type { LayoutIcon, LayoutNode, LayoutResult } from '../src/types/layout';
 
 beforeAll(() => {
   // jsdom has no canvas: text measurement falls back to its estimate.
@@ -31,6 +32,12 @@ function node(id: string, patch: Partial<LayoutNode> = {}): LayoutNode {
     ...patch,
   };
 }
+
+const glyph = (name: string, x = 186, y = 50): LayoutIcon => ({
+  kind: 'glyph',
+  name,
+  bounds: { x, y, width: 28, height: 28 },
+});
 
 const number = (value: string | null | undefined): number => Number(value);
 
@@ -108,5 +115,130 @@ describe('FontAwesome label icons', () => {
 
     expect(svg.querySelector('#node-A svg[data-icon]')).toBeNull();
     expect(svg.querySelector('#node-A text')?.textContent).toBe('Short');
+  });
+});
+
+describe('layout icon tiles', () => {
+  const flatTheme = { colors: { ...DEFAULT_THEME.colors, nodeStroke: '#333333', nodeFill: '#333333' } };
+
+  it('draws a glyph tile that inverts its host', () => {
+    const svg = render([node('api', {
+      label: 'API',
+      bounds: { x: 140, y: 64, width: 120, height: 72 },
+      icon: glyph('server'),
+    })]);
+
+    const tile = svg.querySelector('#node-api g.icon-tile[data-icon="server"]');
+    expect(tile).not.toBeNull();
+    const plate = tile?.querySelector('rect');
+    expect(plate?.getAttribute('x')).toBe('186');
+    expect(plate?.getAttribute('y')).toBe('50');
+    expect(plate?.getAttribute('width')).toBe('28');
+    expect(plate?.getAttribute('height')).toBe('28');
+    expect(plate?.getAttribute('fill')).toBe(DEFAULT_THEME.colors.nodeStroke);
+    const icon = tile?.querySelector('svg[aria-label="server"]');
+    expect(icon?.getAttribute('viewBox')).toBe('0 0 1792 1408');
+    expect(icon?.getAttribute('fill')).toBe(DEFAULT_THEME.colors.nodeFill);
+    // The glyph is centered in the tile.
+    expect(number(icon?.getAttribute('x')) + number(icon?.getAttribute('width')) / 2).toBe(200);
+    expect(number(icon?.getAttribute('y')) + number(icon?.getAttribute('height')) / 2).toBe(64);
+  });
+
+  it('centers the caption between the tile and the node edge', () => {
+    const svg = render([node('api', {
+      label: 'API Gateway',
+      label_lines: ['API', 'Gateway'],
+      bounds: { x: 140, y: 64, width: 120, height: 90 },
+      icon: glyph('server'),
+    })]);
+
+    // Tile bottom 78, node bottom 154: the caption stack is centered at 116.
+    const text = svg.querySelector('#node-api text');
+    expect(text?.getAttribute('x')).toBe('200');
+    const lines = [...(text?.querySelectorAll('tspan') ?? [])].map(span => number(span.getAttribute('y')));
+    expect(lines.length).toBe(2);
+    expect(lines[0]! + lines[1]!).toBe(232);
+  });
+
+  it('answers a glyph it cannot draw with a question mark, as Mermaid does', () => {
+    const svg = render([node('api', { label: 'API', icon: glyph('logos:aws-lambda') })]);
+
+    const tile = svg.querySelector('#node-api g.icon-tile[data-icon="logos:aws-lambda"]');
+    expect(tile?.querySelector('svg')).toBeNull();
+    const question = tile?.querySelector('text');
+    expect(question?.textContent).toBe('?');
+    expect(number(question?.getAttribute('x'))).toBe(200);
+  });
+
+  it('paints icon text inside its tile', () => {
+    const svg = render([node('db', {
+      label: 'Database',
+      icon: { kind: 'text', text: 'DB', bounds: { x: 182, y: 50, width: 36, height: 28 } },
+    })]);
+
+    const tile = svg.querySelector('#node-db g.icon-tile');
+    expect(tile?.getAttribute('data-icon')).toBeNull();
+    const text = tile?.querySelector('text');
+    expect(text?.textContent).toBe('DB');
+    expect(text?.getAttribute('text-anchor')).toBe('middle');
+    expect(number(text?.getAttribute('x'))).toBe(200);
+  });
+
+  it('paints a line break inside icon text as one space', () => {
+    const svg = render([node('db', {
+      label: 'Database',
+      icon: { kind: 'text', text: 'data\nbase', bounds: { x: 182, y: 50, width: 36, height: 28 } },
+    })]);
+
+    expect(svg.querySelector('#node-db g.icon-tile text')?.textContent).toBe('data base');
+  });
+
+  it.each([
+    ['#333333', '#ffffff'],
+    ['#f9f9f9', '#000000'],
+    ['#fff', '#000000'],
+    ['rebeccapurple', '#ffffff'],
+  ])('keeps the glyph readable when the tile has no contrast of its own (%s)', (nodeStroke, ink) => {
+    const svg = new SVGRenderer({ colors: { ...DEFAULT_THEME.colors, nodeStroke, nodeFill: nodeStroke } }).render({
+      nodes: [node('api', { label: 'API', icon: glyph('server') })],
+      edges: [],
+      dimensions: { width: 400, height: 300 },
+    });
+
+    expect(svg.querySelector('#node-api g.icon-tile rect')?.getAttribute('fill')).toBe(nodeStroke);
+    expect(svg.querySelector('#node-api g.icon-tile svg')?.getAttribute('fill')).toBe(ink);
+  });
+
+  it('draws a container icon at the start of the title strip', () => {
+    const svg = render([], [{
+      id: 'g',
+      label: 'Group',
+      bounds: { x: 100, y: 60, width: 240, height: 160 },
+      icon: { kind: 'glyph', name: 'cloud', bounds: { x: 108, y: 68, width: 16, height: 16 } },
+    }]);
+
+    const tile = svg.querySelector('g.icon-tile[data-icon="cloud"]');
+    expect(tile).not.toBeNull();
+    const title = svg.querySelector('text.subgraph-title, .subgraph-box ~ text');
+    expect(title?.getAttribute('x')).toBe('130');
+    expect(title?.getAttribute('y')).toBe('80');
+  });
+
+  it('starts a container title at its usual offset when there is no icon', () => {
+    const svg = render([], [{ id: 'g', label: 'Group', bounds: { x: 100, y: 60, width: 240, height: 160 } }]);
+
+    const title = svg.querySelector('.subgraph-box ~ text');
+    expect(title?.getAttribute('x')).toBe('114');
+  });
+
+  it('follows the active theme for both the tile and its drawing', () => {
+    const svg = new SVGRenderer(LIGHT_THEME).render({
+      nodes: [node('api', { label: 'API', icon: glyph('server') })],
+      edges: [],
+      dimensions: { width: 400, height: 300 },
+    });
+
+    expect(svg.querySelector('#node-api g.icon-tile rect')?.getAttribute('fill')).toBe(LIGHT_THEME.colors.nodeStroke);
+    expect(svg.querySelector('#node-api g.icon-tile svg')?.getAttribute('fill')).toBe(LIGHT_THEME.colors.nodeFill);
   });
 });

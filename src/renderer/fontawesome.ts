@@ -83,3 +83,23 @@ export function parseFontAwesomeLabel(label: string): FontAwesomeLabel | undefin
     text: `${label.slice(0, match.index)}${label.slice(match.index + match[0].length)}`.trim(),
   };
 }
+
+/**
+ * Mermaid's built-in architecture icons, drawn with the Font Awesome 4 glyph
+ * of the same meaning. Mermaid ships artwork for exactly these five names and
+ * answers anything else — another name, or another icon set such as
+ * `logos:*` — with a `?` placeholder; the renderer draws the same five and
+ * falls back to the same placeholder.
+ */
+const ARCHITECTURE_ICONS: Readonly<Record<string, string>> = {
+  database: 'database',
+  server: 'server',
+  disk: 'hdd-o',
+  internet: 'globe',
+  cloud: 'cloud',
+};
+
+export function getArchitectureIconGlyph(name: string): FontAwesomeIcon | undefined {
+  const glyph = ARCHITECTURE_ICONS[name];
+  return glyph === undefined ? undefined : getFontAwesomeIcon(glyph);
+}

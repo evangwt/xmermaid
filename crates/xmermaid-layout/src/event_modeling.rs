@@ -50,6 +50,7 @@ pub fn layout(diagram: &EventModelingAst, config: &LayoutConfig) -> LayoutResult
             label,
             label_lines,
             style: None,
+            icon: None,
         }
     }).collect::<Vec<_>>();
 
@@ -64,7 +65,7 @@ pub fn layout(diagram: &EventModelingAst, config: &LayoutConfig) -> LayoutResult
             from: source.id.clone(), to: target.id.clone(), waypoints: vec![source.center, target.center],
             label: None, label_lines: None, label_position: None, style: EdgeStyle::Arrow,
             source_boundary: None, target_boundary: None, path_end: None, final_tangent_angle: None,
-            label_anchor: None, geometry_version: 1,
+            label_anchor: None, source_group: false, target_group: false, geometry_version: 1,
 start_marker: None, end_marker: None,
             stroke_color: None,
             stroke_width: None,

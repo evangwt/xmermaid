@@ -1,4 +1,4 @@
-import type { LayoutResult, LayoutNode, LayoutEdge, Point, BlockLayout } from '../types/layout';
+import type { LayoutResult, LayoutNode, LayoutEdge, LayoutIcon, Point, BlockLayout } from '../types/layout';
 import type { ArrowStyle, RenderTheme } from '../types/theme';
 import { DEFAULT_THEME } from '../types/theme';
 import {
@@ -11,6 +11,7 @@ import {
 import {
   fontAwesomeBody,
   fontAwesomeViewBox,
+  getArchitectureIconGlyph,
   parseFontAwesomeLabel,
   stripUnknownFontAwesomeToken,
   type FontAwesomeIcon,
@@ -18,6 +19,33 @@ import {
 } from './fontawesome';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** Gap between a container's title icon and the title text. */
+const SUBGRAPH_TITLE_ICON_GAP = 6;
+/** Font size of the text painted inside a text icon tile. */
+const ICON_TEXT_FONT_SIZE = 12;
+
+function sameColor(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+/**
+ * Black or white, whichever reads on `color`. Used only when a theme gives a
+ * tile and its drawing the same color, so the glyph stays visible whatever
+ * the theme's text color happens to be.
+ */
+function contrastInk(color: string): string {
+  const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
+  if (!match) return '#ffffff';
+  const hex = match[1]!;
+  const channels = (hex.length === 3
+    ? [hex[0]! + hex[0]!, hex[1]! + hex[1]!, hex[2]! + hex[2]!]
+    : [hex.slice(0, 2), hex.slice(2, 4), hex.slice(4, 6)])
+    .map(channel => parseInt(channel, 16) / 255);
+  const linear = channels.map(channel => (channel! <= 0.03928 ? channel! / 12.92 : ((channel! + 0.055) / 1.055) ** 2.4));
+  const luminance = 0.2126 * linear[0]! + 0.7152 * linear[1]! + 0.0722 * linear[2]!;
+  return luminance > 0.5 ? '#000000' : '#ffffff';
+}
 
 function sameCoordinate(a: number, b: number): boolean {
   return Math.abs(a - b) < 1e-6;
@@ -94,6 +122,37 @@ function flowAxisBoundary(bounds: LayoutNode['bounds'], angle: number, end: 'sou
 
 function moveAlong(point: Point, angle: number, distance: number): Point {
   return { x: point.x + Math.cos(angle) * distance, y: point.y + Math.sin(angle) * distance };
+}
+
+/**
+ * How far a group box extends past its outermost member: the container
+ * padding at the sides, the title strip above, and the caption band below.
+ * These mirror the layout's container geometry; the real-WASM contract test
+ * pins a `{group}` edge end onto the border they produce.
+ */
+const GROUP_BOX_INSET = { side: 18, top: 32, bottom: 36 };
+
+/**
+ * Where a line leaving a node reaches the border of its enclosing group.
+ *
+ * Architecture's `{group}` modifier attaches the end of a relationship to
+ * the group border instead of the service. The line is followed from the
+ * node center through its boundary point until it leaves the node's bounds
+ * grown by the group inset.
+ */
+function groupBorderExit(node: LayoutNode, boundary: Point): Point {
+  const { x, y, width, height } = node.bounds;
+  const { center } = node;
+  const dx = boundary.x - center.x;
+  const dy = boundary.y - center.y;
+  if (dx === 0 && dy === 0) return boundary;
+  const distances: number[] = [];
+  if (dx > 0) distances.push((x + width + GROUP_BOX_INSET.side - center.x) / dx);
+  else if (dx < 0) distances.push((x - GROUP_BOX_INSET.side - center.x) / dx);
+  if (dy > 0) distances.push((y + height + GROUP_BOX_INSET.bottom - center.y) / dy);
+  else if (dy < 0) distances.push((y - GROUP_BOX_INSET.top - center.y) / dy);
+  const reach = Math.min(...distances);
+  return { x: center.x + dx * reach, y: center.y + dy * reach };
 }
 
 export class SVGRenderer {
@@ -213,10 +272,14 @@ export class SVGRenderer {
       rect.setAttribute('stroke-dasharray', '6,4');
       rect.setAttribute('stroke-width', '1.5');
       svg.appendChild(rect);
+      if (box.icon) svg.appendChild(this.createIconTile(box.icon));
       if (box.label) {
         const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
         label.textContent = box.label;
-        label.setAttribute('x', String(box.bounds.x + 14));
+        // A title icon is drawn first; the text starts after it.
+        label.setAttribute('x', String(box.icon
+          ? box.icon.bounds.x + box.icon.bounds.width + SUBGRAPH_TITLE_ICON_GAP
+          : box.bounds.x + 14));
         label.setAttribute('y', String(box.bounds.y + 20));
         label.setAttribute('fill', this.theme.colors.nodeText);
         label.setAttribute('font-family', this.theme.fontFamily);
@@ -1379,10 +1442,12 @@ export class SVGRenderer {
 
     const labelLines = node.label_lines?.length ? node.label_lines : [node.label];
     const fill = isSafeColorValue(node.style?.color) ? node.style.color : this.theme.colors.nodeText;
+    if (node.icon) g.appendChild(this.createIconTile(node.icon));
     // The icon token, when a label carries one, starts the first line. It is
     // read from that line whatever follows it: with a line break after it the
-    // label used to skip this branch and paint the raw token as text.
-      const fontAwesomeLabel = parseFontAwesomeLabel(labelLines[0] ?? '');
+    // label used to skip this branch and paint the raw token as text. A node
+    // that already has a layout icon keeps its label as plain text.
+    const fontAwesomeLabel = node.icon ? undefined : parseFontAwesomeLabel(labelLines[0] ?? '');
     if (fontAwesomeLabel) {
       this.appendFontAwesomeLabel(g, fontAwesomeLabel, labelLines.slice(1), node.center, fill);
     } else {
@@ -1390,11 +1455,86 @@ export class SVGRenderer {
       text.setAttribute('text-anchor', 'middle');
       text.setAttribute('fill', fill);
       text.setAttribute('font-family', this.theme.fontFamily);
-      this.paintLabelLines(text, labelLines.map(stripUnknownFontAwesomeToken).join('\n'), node.center, this.theme.fontSize, 'center');
+      // A layout icon sits above the caption, which is centered in the room
+      // between the tile and the node edge.
+      const captionCenter = node.icon
+        ? {
+          x: node.center.x,
+          y: (node.icon.bounds.y + node.icon.bounds.height + node.bounds.y + node.bounds.height) / 2,
+        }
+        : node.center;
+      this.paintLabelLines(text, labelLines.map(stripUnknownFontAwesomeToken).join('\n'), captionCenter, this.theme.fontSize, 'center');
       g.appendChild(text);
     }
 
     return g;
+  }
+
+  /**
+   * Draw a layout-positioned icon tile: a filled rounded square holding a
+   * glyph, the icon text, or a `?` placeholder for a glyph this build cannot
+   * draw.
+   *
+   * The tile inverts its host: the host's stroke color fills the tile and the
+   * host's fill color draws on it, so the tile reads on both themes.
+   */
+  private createIconTile(icon: LayoutIcon): SVGGElement {
+    const group = document.createElementNS(SVG_NS, 'g');
+    group.classList.add('icon-tile');
+    if (icon.kind === 'glyph') group.setAttribute('data-icon', icon.name);
+    const { x, y, width, height } = icon.bounds;
+    const tileFill = this.theme.colors.nodeStroke;
+    const drawing = sameColor(tileFill, this.theme.colors.nodeFill)
+      ? contrastInk(tileFill)
+      : this.theme.colors.nodeFill;
+    const tile = document.createElementNS(SVG_NS, 'rect');
+    tile.setAttribute('x', String(x));
+    tile.setAttribute('y', String(y));
+    tile.setAttribute('width', String(width));
+    tile.setAttribute('height', String(height));
+    tile.setAttribute('rx', String(Math.min(6, height / 4)));
+    tile.setAttribute('ry', String(Math.min(6, height / 4)));
+    tile.setAttribute('fill', tileFill);
+    group.appendChild(tile);
+
+    const centerX = x + width / 2;
+    const centerY = y + height / 2;
+    if (icon.kind === 'text') {
+      // The layout already shortened the text to what fits; runs of
+      // whitespace (a line break inside icon text) paint as one space.
+      this.appendTileText(group, icon.text.replace(/\s+/g, ' ').trim(), centerX, centerY, Math.min(ICON_TEXT_FONT_SIZE, height * 0.45), drawing, '600');
+      return group;
+    }
+    const glyph = getArchitectureIconGlyph(icon.name);
+    if (glyph) {
+      this.appendGlyph(group, glyph, centerX, centerY, height * 0.64, drawing, { 'aria-label': icon.name });
+      return group;
+    }
+    // Mermaid answers an icon it cannot draw with a question mark.
+    this.appendTileText(group, '?', centerX, centerY, height * 0.6, drawing, '700');
+    return group;
+  }
+
+  private appendTileText(
+    group: SVGGElement,
+    value: string,
+    x: number,
+    y: number,
+    fontSize: number,
+    fill: string,
+    fontWeight: string,
+  ): void {
+    const text = document.createElementNS(SVG_NS, 'text');
+    text.setAttribute('text-anchor', 'middle');
+    text.setAttribute('dominant-baseline', 'central');
+    text.setAttribute('font-family', this.theme.fontFamily);
+    text.setAttribute('font-size', String(fontSize));
+    text.setAttribute('font-weight', fontWeight);
+    text.setAttribute('fill', fill);
+    text.setAttribute('x', String(x));
+    text.setAttribute('y', String(y));
+    text.textContent = value;
+    group.appendChild(text);
   }
 
   /** Draw a glyph centered on a point in a `size`-square box. */
@@ -1776,6 +1916,8 @@ export class SVGRenderer {
     const startAngle = directFlowEdge
       ? arrowAngle
       : Math.atan2(next.y - sourceBoundary.y, next.x - sourceBoundary.x);
+    if (edge.source_group) sourceBoundary = groupBorderExit(sourceNode, sourceBoundary);
+    if (edge.target_group) targetBoundary = groupBorderExit(targetNode, targetBoundary);
     // A start marker touches its node with its tip and the line begins at
     // its base, the way the arrowhead does at the other end. A crow's foot
     // has no tip: it is anchored on the node itself.

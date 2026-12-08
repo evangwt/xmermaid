@@ -63,6 +63,7 @@ pub fn layout(gantt: &GanttAst, config: &LayoutConfig) -> LayoutResult {
             label: label.clone(),
             label_lines,
             style,
+            icon: None,
         }
     }).collect();
 

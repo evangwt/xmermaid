@@ -115,13 +115,17 @@ const REPORT_PATH = resolve(process.cwd(), 'docs/ai-syntax-scan.md');
  * throws -> renders and a junction-in-group probe joins: corpus 275 -> 276,
  * RENDERS_FLOOR 249 -> 251, THROWS_CEILING 15 -> 14.
  *
- * Font Awesome label round: a `fa:fa-name` token is drawn in the glyph's
- * own box, alternate names (`save` -> `floppy-o`) and mirrored aliases
- * resolve, and a label that continues on the next line keeps its icon.
- * Four probes pin these: corpus 276 -> 280, RENDERS_FLOOR 251 -> 255;
- * throws stay at 14.
+ * Architecture icons and groups round: a service may omit its icon or its
+ * title, may carry icon text, and its id may contain `--`; groups nest
+ * through `in <parent>`, an empty group stays a dashed box, and the five
+ * built-in icons draw their glyph; relationships take a `-[title]` label, a
+ * `{group}` end, and `<--`; `title`, `accTitle:`, and `accDescr:` are
+ * metadata. Nine architecture probes join, and four Font Awesome probes pin
+ * the label fixes (alternate names, mirrored aliases, icons that omit their
+ * size, an icon on a label that continues on the next line). Corpus
+ * 276 -> 289, RENDERS_FLOOR 251 -> 264; throws stay at 14.
  */
-const RENDERS_FLOOR = 255;
+const RENDERS_FLOOR = 264;
 const THROWS_CEILING = 14;
 const SILENT_DROP_CEILING = 0;
 const LITERAL_MARKUP_CEILING = 0;

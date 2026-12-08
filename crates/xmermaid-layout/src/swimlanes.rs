@@ -19,13 +19,13 @@ pub fn layout(diagram: &SwimlaneAst, config: &LayoutConfig) -> LayoutResult {
             let center = Point { x: config.padding * 2.0 + config.node_width / 2.0 + node_index as f64 * (config.node_width + config.h_spacing), y: y + HEADER_HEIGHT + (LANE_HEIGHT - HEADER_HEIGHT) / 2.0 };
             let label = ast_node.label.clone().unwrap_or_else(|| Label::sanitize(id));
             let label_lines = label.split('\n').map(ToString::to_string).collect();
-            nodes.push(LayoutNode { hidden: false, id: id.clone(), center, bounds: Bounds::from_center(center, config.node_width, config.node_height), shape: NodeShape::RoundedRect, label, label_lines, style: None });
+            nodes.push(LayoutNode { hidden: false, id: id.clone(), center, bounds: Bounds::from_center(center, config.node_width, config.node_height), shape: NodeShape::RoundedRect, label, label_lines, style: None, icon: None });
         }
     }
     let edges = diagram.edges.iter().filter_map(|edge| {
         let source = nodes.iter().find(|node| node.id == edge.from)?;
         let target = nodes.iter().find(|node| node.id == edge.to)?;
-        Some(LayoutEdge { from: edge.from.clone(), to: edge.to.clone(), waypoints: vec![source.center, target.center], label: edge.label.clone(), label_lines: None, label_position: None, style: EdgeStyle::Arrow, source_boundary: None, target_boundary: None, path_end: None, final_tangent_angle: None, label_anchor: None, geometry_version: 1,
+        Some(LayoutEdge { from: edge.from.clone(), to: edge.to.clone(), waypoints: vec![source.center, target.center], label: edge.label.clone(), label_lines: None, label_position: None, style: EdgeStyle::Arrow, source_boundary: None, target_boundary: None, path_end: None, final_tangent_angle: None, label_anchor: None, source_group: false, target_group: false, geometry_version: 1,
 stroke_color: None, stroke_width: None, stroke_dasharray: None, start_marker: None, end_marker: None,
 })
     }).collect();

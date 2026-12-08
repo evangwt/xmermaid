@@ -51,6 +51,28 @@ impl Label {
         }
         Self(text)
     }
+
+    /// The longest prefix of this label followed by an ellipsis that `fits`
+    /// accepts, or the whole label when `fits` accepts it as it is.
+    ///
+    /// Shortening derives display text from text that was already sanitized,
+    /// like `join` does, so it never runs the sanitizer a second time. The
+    /// ellipsis keeps the cut visible instead of silently dropping the tail.
+    pub fn shortened(&self, fits: impl Fn(&str) -> bool) -> Self {
+        if fits(&self.0) {
+            return self.clone();
+        }
+        let mut kept = String::new();
+        for character in self.0.chars() {
+            let mut candidate = kept.clone();
+            candidate.push(character);
+            if !fits(&format!("{candidate}…")) {
+                break;
+            }
+            kept = candidate;
+        }
+        Self(format!("{kept}…"))
+    }
 }
 
 impl fmt::Display for Label {

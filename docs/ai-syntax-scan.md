@@ -1,8 +1,8 @@
 # AI-emitted Mermaid syntax — renderer gap scan
 
-- Generated: 2026-12-08T13:57:46.447Z
+- Generated: 2026-12-08T13:53:17.353Z
 - Renderer: `@evangwt/xmermaid@0.4.3` (Mermaid compatibility target 11.16.0)
-- Corpus: 280 probes across 30/30 documented families
+- Corpus: 289 probes across 30/30 documented families
 - Reproduce: `npx vitest run tests/ai-syntax-scan.test.ts`
 
 Result vocabulary: `renders` (clean), `throws` (rejected, message captured),
@@ -15,13 +15,13 @@ rendered executable content — must stay at zero).
 
 | Verdict | Count |
 | --- | ---: |
-| renders | 255 |
+| renders | 264 |
 | literal-markup | 0 |
 | silent-drop | 0 |
 | security-blocked | 11 |
 | throws | 14 |
 | security-leak | 0 |
-| **total** | **280** |
+| **total** | **289** |
 
 ## Coverage by family
 
@@ -48,7 +48,7 @@ rendered executable content — must stay at zero).
 | block | 7 | 7 | 0 |
 | packet | 5 | 5 | 0 |
 | kanban | 9 | 8 | 1 |
-| architecture | 6 | 6 | 0 |
+| architecture | 15 | 15 | 0 |
 | radar | 4 | 4 | 0 |
 | event-modeling | 4 | 4 | 0 |
 | treemap | 6 | 6 | 0 |
@@ -334,10 +334,19 @@ also scanned for unescaped executable tags.
 | kanban-unsupported-metadata | kanban | family-specific | metadata with assigned and priority | renders | texts=3 |
 | kanban-unknown-metadata-key | kanban | family-specific | unknown metadata key (warning, renders) | renders | texts=2 |
 | architecture-services | architecture | family-specific | two services with port relationship | renders | texts=2 |
-| architecture-groups | architecture | family-specific | group membership (in) | renders | texts=2 |
+| architecture-groups | architecture | family-specific | group membership (in) | renders | texts=3 |
 | architecture-junction | architecture | family-specific | junction node | renders | texts=2 |
 | architecture-align | architecture | family-specific | align row hint (recorded, layout does not enforce it) | renders | texts=2 |
 | architecture-junction-group | architecture | family-specific | junction inside a group | renders | texts=3 |
+| architecture-icons | architecture | family-specific | the five built-in icons and a name from another icon pack | renders | texts=7 |
+| architecture-icon-text | architecture | family-specific | icon text instead of an icon | renders | texts=3 |
+| architecture-untitled-service | architecture | family-specific | services without a title, with and without an icon | renders | texts=2 |
+| architecture-nested-groups | architecture | family-specific | groups nested through in <parent> | renders | texts=5 |
+| architecture-empty-group | architecture | family-specific | a group with nothing inside, used as a relationship end | renders | texts=2 |
+| architecture-relationship-title | architecture | family-specific | a title between single dashes, and a left-pointing arrow | renders | texts=3 |
+| architecture-group-modifier | architecture | family-specific | {group} on either end of a relationship | renders | texts=3 |
+| architecture-directives | architecture | family-specific | title, accTitle, and accDescr directives | renders | texts=1 |
+| architecture-double-hyphen-id | architecture | family-specific | an identifier that contains -- and an arrow without spaces | renders | texts=2 |
 | radar-basic | radar | family-specific | named axes + one curve | renders | texts=3 |
 | radar-two-curves | radar | family-specific | two curves | renders | texts=3 |
 | radar-graticule | radar | family-specific | graticule + ticks | renders | texts=3 |

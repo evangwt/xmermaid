@@ -62,6 +62,7 @@ pub fn layout(diagram: &BlockAst, config: &LayoutConfig) -> LayoutResult {
                 path_end: None,
                 final_tangent_angle: None,
                 label_anchor: None,
+                source_group: false, target_group: false,
                 geometry_version: 1,
             })
         })

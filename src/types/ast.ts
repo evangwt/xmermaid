@@ -388,15 +388,24 @@ export interface QuadrantAst {
 
 export interface ArchitectureService {
   id: string;
-  icon: string;
+  /** `id(<icon>)` glyph identifier; absent when the service uses icon text. */
+  icon?: string;
+  /** `id "<text>"[<title>]`: short text painted inside a blank icon tile. */
+  icon_text?: string;
+  /** `[<title>]` caption; empty for an untitled service. */
   label: string;
+  /** Enclosing group id when declared with `in <group>`. */
   group?: string;
 }
 
 export interface ArchitectureGroup {
   id: string;
-  icon: string;
+  /** `id(<icon>)` glyph identifier, when the group names one. */
+  icon?: string;
+  /** Group caption; empty for an untitled group. */
   label: string;
+  /** Enclosing group id when declared with `in <parent>` (the parent is declared earlier). */
+  group?: string;
 }
 
 export interface ArchitectureJunction {
@@ -415,6 +424,12 @@ export interface ArchitectureRelationship {
   to: string;
   arrow_at_target: boolean;
   arrow_at_source?: boolean;
+  /** `-[<title>]->` text drawn on the line; absent for an untitled one. */
+  title?: string;
+  /** `from{group}:<port>`: the line starts at the enclosing group's border. */
+  from_group?: boolean;
+  /** `<port>:to{group}`: the line ends at the enclosing group's border. */
+  to_group?: boolean;
 }
 
 export interface ArchitectureAst {
@@ -425,6 +440,8 @@ export interface ArchitectureAst {
   junctions?: ArchitectureJunction[];
   /** `align row|column <ids...>` hints in declaration order. */
   alignments?: ArchitectureAlignment[];
+  /** The `title <text>` directive (last declaration wins); metadata Mermaid does not draw. */
+  title?: string;
 }
 
 export interface BlockAstBlock {

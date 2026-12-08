@@ -80,6 +80,21 @@ pub struct LinkStyle {
     pub style: NodeStyle,
 }
 
+/// An icon tile attached to a node or a container.
+///
+/// Flowchart syntax has no icon, so the flowchart parser never sets one; a
+/// diagram that lowers onto the flowchart layout (architecture) attaches
+/// icons to the nodes it synthesizes.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Icon {
+    /// A named glyph. The renderer resolves the name against its icon table
+    /// and draws a placeholder for names it does not know.
+    Glyph(String),
+    /// Short text painted inside a blank tile (`service id "txt"[title]`).
+    Text(Label),
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Node {
     pub id: String,
@@ -89,6 +104,9 @@ pub struct Node {
     pub styles: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<NodeStyle>,
+    /// Icon tile drawn inside the node, above its label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<Icon>,
 }
 
 /// Endpoint decoration drawn on one side of an edge.
@@ -174,6 +192,9 @@ pub struct Subgraph {
     pub id: Option<String>,
     pub nodes: Vec<String>,
     pub subgraphs: Vec<Subgraph>,
+    /// Icon tile drawn beside the container title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<Icon>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -779,6 +800,11 @@ pub struct ArchitectureAst {
     /// `align row|column <ids...>` hints in declaration order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alignments: Vec<ArchitectureAlignment>,
+    /// The `title <text>` directive, last declaration wins. Mermaid keeps it as
+    /// diagram metadata without drawing it; `accTitle:` is separate and is
+    /// captured by the shared accessibility pass.
+    #[serde(default, skip_serializing_if = "Label::is_empty")]
+    pub title: Label,
 }
 
 /// One `align row <ids...>` / `align column <ids...>` statement.
@@ -799,22 +825,41 @@ pub enum ArchitectureAlignmentDirection {
     Column,
 }
 
+/// A `service <id>(<icon>)[<title>] in <group>` declaration.
+///
+/// Mermaid's grammar takes exactly one of an icon identifier (`(<icon>)`) or
+/// icon text (`"<text>"`); the title and the group are both optional. The
+/// caption stays in `label` (empty for an untitled service) so the layout node
+/// contract is unchanged.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArchitectureService {
     pub id: String,
-    pub icon: String,
+    /// `id(<icon>)` glyph identifier, when the service names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// `id "<text>"[<title>]`: short text painted in a blank icon tile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_text: Option<Label>,
+    /// `[<title>]` caption; empty for an untitled service.
     pub label: Label,
     /// Enclosing group id when declared with `in <group>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
 }
 
-/// A `group <id>(<icon>)[<label>]` container.
+/// A `group <id>(<icon>)[<label>] in <parent>` container.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArchitectureGroup {
     pub id: String,
-    pub icon: String,
+    /// `id(<icon>)` glyph identifier, when the group names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Group caption; empty for an untitled group.
     pub label: Label,
+    /// Enclosing group id when declared with `in <parent>`. The parent must be
+    /// declared earlier, so nesting can never form a cycle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 /// A `junction <id>` node.
@@ -827,6 +872,12 @@ pub struct ArchitectureJunction {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// One `id{group}?:<port> <arrow> <port>:id{group}?` relationship.
+///
+/// The arrow is `--`, `-->`, `<--`, or `<-->`, or the same forms with a title
+/// between the first dashes (`-[uses]->`). A `{group}` on an end asks for the
+/// line to start or stop at the border of the enclosing group instead of the
+/// service.
 pub struct ArchitectureRelationship {
     pub from: String,
     pub to: String,
@@ -834,6 +885,19 @@ pub struct ArchitectureRelationship {
     /// `<-->` draws arrowheads on both ends.
     #[serde(default)]
     pub arrow_at_source: bool,
+    /// `-[<title>]->` text drawn on the line; empty for an untitled one.
+    #[serde(default, skip_serializing_if = "Label::is_empty")]
+    pub title: Label,
+    /// `from{group}:<port>`: the line starts at the enclosing group's border.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub from_group: bool,
+    /// `<port>:to{group}`: the line ends at the enclosing group's border.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub to_group: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

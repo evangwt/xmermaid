@@ -167,7 +167,7 @@ fn parses_architecture_services_and_directed_relationships() {
         DiagramAst::Architecture(diagram) => {
             assert_eq!(diagram.services.len(), 2);
             assert_eq!(diagram.services[0].id, "db");
-            assert_eq!(diagram.services[0].icon, "database");
+            assert_eq!(diagram.services[0].icon.as_deref(), Some("database"));
             assert_eq!(diagram.services[0].label, "Database");
             assert_eq!(diagram.relationships.len(), 1);
             assert_eq!(diagram.relationships[0].from, "db");

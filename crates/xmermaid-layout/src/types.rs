@@ -101,6 +101,18 @@ pub enum NodeShape {
     Bar,
 }
 
+/// An icon tile positioned by the layout.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LayoutIcon {
+    /// A named glyph; the renderer resolves the name against its icon table
+    /// and draws a placeholder for names it does not know.
+    Glyph { name: String, bounds: Bounds },
+    /// Short text painted inside a blank tile. The layout has already
+    /// shortened it to what fits the tile.
+    Text { text: Label, bounds: Bounds },
+}
+
 /// A positioned node in the layout result
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LayoutNode {
@@ -117,6 +129,10 @@ pub struct LayoutNode {
     /// for subgraph container endpoints.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// Icon tile drawn inside the node above its label. The layout owns the
+    /// tile rect and reserves room for it in the node size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<LayoutIcon>,
 }
 
 /// A rendered subgraph container box.
@@ -125,6 +141,9 @@ pub struct LayoutSubgraphBox {
     pub id: String,
     pub label: Label,
     pub bounds: Bounds,
+    /// Icon tile drawn in the title strip, before the label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<LayoutIcon>,
 }
 
 /// Style of an edge, forwarded from AST
@@ -190,12 +209,24 @@ pub struct LayoutEdge {
     pub path_end: Option<Point>,
     pub final_tangent_angle: Option<f64>,
     pub label_anchor: Option<Point>,
+    /// Architecture `{group}` on the source end: the line starts at the
+    /// border of the enclosing group instead of at the node.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub source_group: bool,
+    /// Architecture `{group}` on the target end: the line and its arrowhead
+    /// stop at the enclosing group's border instead of at the node.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub target_group: bool,
     #[serde(default = "default_geometry_version")]
     pub geometry_version: u8,
 }
 
 fn default_geometry_version() -> u8 {
     1
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// Overall dimensions of the layout
