@@ -1,8 +1,8 @@
 # AI-emitted Mermaid syntax — renderer gap scan
 
-- Generated: 2026-12-08T13:53:17.353Z
+- Generated: 2026-12-08T12:24:43.298Z
 - Renderer: `@evangwt/xmermaid@0.4.3` (Mermaid compatibility target 11.16.0)
-- Corpus: 289 probes across 30/30 documented families
+- Corpus: 294 probes across 30/30 documented families
 - Reproduce: `npx vitest run tests/ai-syntax-scan.test.ts`
 
 Result vocabulary: `renders` (clean), `throws` (rejected, message captured),
@@ -15,13 +15,13 @@ rendered executable content — must stay at zero).
 
 | Verdict | Count |
 | --- | ---: |
-| renders | 264 |
+| renders | 269 |
 | literal-markup | 0 |
 | silent-drop | 0 |
 | security-blocked | 11 |
 | throws | 14 |
 | security-leak | 0 |
-| **total** | **289** |
+| **total** | **294** |
 
 ## Coverage by family
 
@@ -45,7 +45,7 @@ rendered executable content — must stay at zero).
 | zenuml | 9 | 9 | 0 |
 | sankey | 8 | 6 | 2 |
 | xychart | 6 | 6 | 0 |
-| block | 7 | 7 | 0 |
+| block | 12 | 12 | 0 |
 | packet | 5 | 5 | 0 |
 | kanban | 9 | 8 | 1 |
 | architecture | 15 | 15 | 0 |
@@ -324,6 +324,11 @@ also scanned for unescaped executable tags.
 | block-labeled | block | family-specific | bracketed block label (with columns) | renders | texts=2 |
 | block-nested | block | family-specific | nested composite block (block:g ... end) | renders | texts=1 |
 | block-nested-labeled | block | family-specific | labeled composite block with a span and nested columns | renders | texts=4 |
+| block-inline-composite | block | family-specific | composite opened and closed on one line (block:g A B end) | renders | texts=3 |
+| block-inline-cells-around | block | family-specific | cells before and after an inline composite (A block:g["Group"]:2 B end C) | renders | texts=8 |
+| block-inline-end | block | family-specific | cells after the closing end (end B) and a nested inline composite | renders | texts=3 |
+| block-relationship-inline | block | family-specific | a relationship on the same line as the cells it names | renders | texts=3 |
+| block-columns-auto | block | family-specific | columns auto | renders | texts=2 |
 | packet-plus-width | packet | family-specific | +width bit fields | renders | texts=3 |
 | packet-bit-range | packet | family-specific | absolute bit range (64-127) | renders | texts=1 |
 | packet-chinese | packet | labels | Chinese field label | renders | texts=1 |

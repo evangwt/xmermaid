@@ -223,6 +223,65 @@ fn anonymous_composites_lay_out_without_an_id_target() {
     assert_siblings_do_not_overlap(&layout.blocks);
 }
 
+/// Every block of the tree as `(id, bounds)`, in document order.
+fn boxes(blocks: &[BlockLayout]) -> Vec<(String, Bounds)> {
+    blocks
+        .iter()
+        .flat_map(|block| {
+            std::iter::once((block.id.clone(), block.bounds)).chain(boxes(&block.children))
+        })
+        .collect()
+}
+
+#[test]
+fn inline_composites_lay_out_like_their_multi_line_forms() {
+    for (inline, multi_line) in [
+        ("block-beta\nblock:g A B end\nC", "block-beta\nblock:g\nA B\nend\nC"),
+        ("block-beta\nA block:g B end C", "block-beta\nA block:g\nB\nend C"),
+        ("block-beta\nblock:g\nA\nend B\nC", "block-beta\nblock:g\nA\nend B\nC"),
+        ("block-beta\nblock:g block:h X end Y end\nZ", "block-beta\nblock:g\nblock:h\nX\nend Y\nend\nZ"),
+        ("block-beta\ncolumns auto\nA B\nC", "block-beta\nA B\nC"),
+    ] {
+        let expected = boxes(&layout(multi_line).blocks);
+        assert_eq!(boxes(&layout(inline).blocks), expected, "{inline}");
+    }
+}
+
+#[test]
+fn cells_around_an_inline_composite_do_not_overlap_and_stay_inside() {
+    let ast = parse("block-beta\ncolumns 3\nA block:g[\"Group\"]:2\nB\nend\nD E F\nD --> A").expect("source should parse");
+    let result = compute_layout(&ast, &common::config_for_ast(&ast));
+    let tree = boxes(&result.block_diagram.as_ref().unwrap().blocks);
+    let ids: Vec<&str> = tree.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(ids, ["A", "g", "B", "D", "E", "F"]);
+
+    for (index, (id, bounds)) in tree.iter().enumerate() {
+        assert!(bounds.x >= 0.0 && bounds.y >= 0.0, "{id}: {bounds:?}");
+        assert!(
+            bounds.x + bounds.width <= result.dimensions.width,
+            "{id} runs past the right edge: {bounds:?} of {:?}",
+            result.dimensions
+        );
+        assert!(
+            bounds.y + bounds.height <= result.dimensions.height,
+            "{id} runs past the bottom edge: {bounds:?} of {:?}",
+            result.dimensions
+        );
+        // Only a composite contains another block: B sits inside g.
+        for (other, other_bounds) in tree.iter().take(index) {
+            let nested = other == "g" && id == "B";
+            assert!(nested || !overlaps(*bounds, *other_bounds), "{id} overlaps {other}");
+        }
+    }
+    // The composite spans two of the three columns, so A and the composite
+    // fill the first row and B lives inside the composite.
+    let (_, a) = &tree[0];
+    let (_, group) = &tree[1];
+    let (_, b) = &tree[2];
+    assert!(group.width > a.width * 1.9);
+    assert!(b.x > group.x && b.x + b.width < group.x + group.width);
+}
+
 #[test]
 fn nested_cells_keep_a_minimum_width_and_the_grid_makes_room() {
     // Three cells in a composite that occupies one column cannot fit the

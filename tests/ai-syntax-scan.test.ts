@@ -124,8 +124,15 @@ const REPORT_PATH = resolve(process.cwd(), 'docs/ai-syntax-scan.md');
  * the label fixes (alternate names, mirrored aliases, icons that omit their
  * size, an icon on a label that continues on the next line). Corpus
  * 276 -> 289, RENDERS_FLOOR 251 -> 264; throws stay at 14.
+ *
+ * Block inline round: a block line may hold several statements, as in
+ * Mermaid's grammar — a composite opens and closes anywhere on a line
+ * (`block:g A B end`, `A block:g B end C`, `end B`), a relationship shares a
+ * line with the cells after it, and `columns auto` names the width the
+ * diagram already infers. Five block probes join: corpus 289 -> 294,
+ * RENDERS_FLOOR 264 -> 269; throws stay at 14.
  */
-const RENDERS_FLOOR = 264;
+const RENDERS_FLOOR = 269;
 const THROWS_CEILING = 14;
 const SILENT_DROP_CEILING = 0;
 const LITERAL_MARKUP_CEILING = 0;

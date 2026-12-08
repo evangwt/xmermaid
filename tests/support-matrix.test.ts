@@ -573,6 +573,22 @@ describe('support matrix production contract', () => {
     });
   });
 
+  it('accepts inline composites, relationships that share a line, and columns auto', () => {
+    for (const source of [
+      'block-beta\nblock:g A B end\nC',
+      'block-beta\ncolumns 4\nA block:g["Group"]:2 B end C\nD E F G',
+      'block-beta\nblock:g\nblock:h X end\nend B\nC',
+      'block-beta\ncolumns auto\nA B\nC',
+      'block-beta\nA B\nA --> B C',
+    ]) {
+      expect(analyzeSupport(source), source).toMatchObject({
+        diagramType: 'block',
+        status: 'partial',
+        unsupportedFeatures: [],
+      });
+    }
+  });
+
   it('accepts nested composites while keeping styling and custom shapes outside the native grid subset', () => {
     expect(analyzeSupport('block-beta\n  columns 2\n  block:group:2\n    columns 2\n    A["One"] B\n  end\n  C')).toMatchObject({
       diagramType: 'block',
@@ -996,8 +1012,8 @@ const SUPPORT_RENDER_SAMPLES: Record<string, string> = {
 
   // block
   'block::block.grid': 'block-beta\n  columns 3\n  A B C',
-  'block::block.nested': 'block-beta\n  columns 2\n  block:group:2\n    columns 2\n    A B\n  end\n  C\n  group --> C',
-  'block::block.relationship': 'block-beta\n  A\n  B\n  A --> B',
+  'block::block.nested': 'block-beta\n  columns 2\n  block:group["Group"]:2\n    columns 2\n    A B\n  end\n  block:inner X end\n  C\n  group --> C',
+  'block::block.relationship': 'block-beta\n  A\n  B\n  A --> B\n  A--B',
 
   // kanban
   'kanban::kanban.columns': 'kanban\n  done[A]\n    t1[Task]',

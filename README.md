@@ -177,7 +177,7 @@ Every family accepts `accTitle` / `accDescr` accessibility directives and `---` 
 
 **Gantt · pie · journey:** fully supported — dates, durations, milestones, working-day `excludes`; slices, titles, `showData`; tasks, scores, sections.
 
-**Block grids:** `block-beta` — flat columns and spans plus named or anonymous composite blocks (`block:id[:span] ... end`) that own their nested columns, rows, and spans; relationships may target cells at any nesting depth.
+**Block grids:** `block-beta` — one source line is one grid row of cells with an optional span and `space`, sized by `columns N` or `columns auto` (the widest row otherwise). Named or anonymous composite blocks (`block:id["Label"][:span] ... end`) own their nested columns, rows, and spans and may be written across lines or inline on one (`block:g A B end`, `A block:g B end C`); relationships (`--`, `-->`) may target cells at any nesting depth. Mermaid itself ignores newlines and wraps rows only at `columns`; this subset does not.
 
 **Architecture:** `architecture-beta` — services with an optional icon (`cloud`, `database`, `disk`, `internet`, `server` draw their glyph; other names show `?`), optional icon text, and optional title; groups as labeled boxes with an optional title icon, nested through `in <parent>`; junctions (including `junction j in <group>`); relationships `--`, `-->`, `<--`, `<-->` with an optional `-[title]` label and `{group}` ends that attach to the enclosing group's border; `title`, `accTitle`, and `accDescr` kept as metadata. The port letters (`T|B|L|R`) are parsed, but lines attach where the layout routes them; `align row|column` hints are parsed and recorded without being enforced and reported as a non-blocking warning.
 

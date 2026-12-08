@@ -1436,6 +1436,47 @@ export const CORPUS = [
     ),
     mustContain: ['Backend', 'A'],
   },
+  {
+    id: 'block-inline-composite',
+    family: 'block',
+    category: 'family-specific',
+    variant: 'composite opened and closed on one line (block:g A B end)',
+    source: lines('block-beta', '  block:g A B end', '  C'),
+    mustContain: ['A', 'B', 'C'],
+    note: 'Mermaid separates block statements by whitespace or a newline alike, so a line may hold several',
+  },
+  {
+    id: 'block-inline-cells-around',
+    family: 'block',
+    category: 'family-specific',
+    variant: 'cells before and after an inline composite (A block:g["Group"]:2 B end C)',
+    source: lines('block-beta', '  columns 4', '  A block:g["Group"]:2 B end C', '  D E F G', '  D --> A'),
+    mustContain: ['A', 'Group', 'B', 'C', 'D', 'E', 'F', 'G'],
+  },
+  {
+    id: 'block-inline-end',
+    family: 'block',
+    category: 'family-specific',
+    variant: 'cells after the closing end (end B) and a nested inline composite',
+    source: lines('block-beta', '  block:g', '    block:h X end', '  end B', '  C'),
+    mustContain: ['X', 'B', 'C'],
+  },
+  {
+    id: 'block-relationship-inline',
+    family: 'block',
+    category: 'family-specific',
+    variant: 'a relationship on the same line as the cells it names',
+    source: lines('block-beta', '  A B', '  A --> B C'),
+    mustContain: ['A', 'B', 'C'],
+  },
+  {
+    id: 'block-columns-auto',
+    family: 'block',
+    category: 'family-specific',
+    variant: 'columns auto',
+    source: lines('block-beta', '  columns auto', '  A', '  B'),
+    mustContain: ['A', 'B'],
+  },
 
   // =========================================================================
   // packet

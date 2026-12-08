@@ -4,6 +4,12 @@
 //! (optionally spanning columns) in their parent grid and carry their own
 //! `columns` declaration for the nested document. Anonymous `block ... end`
 //! containers parse too, and are never relationship targets.
+//!
+//! Mermaid's grammar separates statements by whitespace or a newline alike, so
+//! a composite may open and close anywhere on a line (`block:g A B end`). The
+//! subset keeps one source line as one grid row: a composite takes the slot
+//! where it opened, and what follows its `end` on the closing line continues
+//! that row.
 
 use xmermaid_parser::{parse, DiagramAst};
 
@@ -140,7 +146,7 @@ fn rejects_malformed_composite_headers() {
         "block-beta\n  block:g:0\n    A\n  end",
         "block-beta\n  block:g[Label]\n    A\n  end",
         "block-beta\n  block:g[\"Label\"]junk\n    A\n  end",
-        "block-beta\n  block:g extra\n    A\n  end",
+        "block-beta\n  block:g:1x\n    A\n  end",
         "block-beta\n  block:9g\n    A\n  end",
     ] {
         assert!(parse(source).is_err(), "expected a parse error for {source}");
@@ -151,4 +157,152 @@ fn rejects_malformed_composite_headers() {
 fn rejects_rows_wider_than_a_declared_nested_grid() {
     assert!(parse("block-beta\n  block:g\n    columns 1\n    A B\n  end").is_err());
     assert!(parse("block-beta\n  columns 1\n  block:g:2\n    A\n  end").is_err());
+}
+
+/// `id` → `(row, column, span, children)` for every block of the grid.
+fn outline(blocks: &[xmermaid_parser::ast::Block]) -> Vec<(String, usize, usize, usize, Vec<String>)> {
+    blocks
+        .iter()
+        .map(|block| {
+            (
+                block.id.clone(),
+                block.row,
+                block.column,
+                block.span,
+                block.children.iter().map(|child| child.id.clone()).collect(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn an_inline_composite_is_the_same_grid_as_the_multi_line_one() {
+    let multi_line = block("block-beta\n  block:g\n    A B\n  end");
+    for source in [
+        "block-beta\nblock:g A B end",
+        "block-beta\nblock:g A\nB end",
+        "block-beta\nblock:g\nA B end",
+    ] {
+        let ast = block(source);
+        assert_eq!(outline(&ast.blocks), outline(&multi_line.blocks), "{source}");
+        assert_eq!(ast.columns, 1, "{source}");
+    }
+
+    let inline = block("block-beta\nblock:g A B end");
+    let group = &inline.blocks[0];
+    assert_eq!((group.row, group.column, group.span), (0, 0, 1));
+    assert_eq!(group.columns, 2);
+    assert_eq!((group.children[0].row, group.children[0].column), (0, 0));
+    assert_eq!((group.children[1].row, group.children[1].column), (0, 1));
+}
+
+#[test]
+fn cells_share_a_row_with_an_inline_composite() {
+    // Before and after the composite, on the line where it opened.
+    let ast = block("block-beta\nA block:g B end C");
+    assert_eq!(outline(&ast.blocks), vec![
+        ("A".to_string(), 0, 0, 1, vec![]),
+        ("g".to_string(), 0, 1, 1, vec!["B".to_string()]),
+        ("C".to_string(), 0, 2, 1, vec![]),
+    ]);
+    assert_eq!(ast.columns, 3);
+
+    // The body on its own lines: the composite keeps the row of its header.
+    let ast = block("block-beta\nA block:g[\"Group\"]:2\nB\nend\nC");
+    assert_eq!(outline(&ast.blocks), vec![
+        ("A".to_string(), 0, 0, 1, vec![]),
+        ("g".to_string(), 0, 1, 2, vec!["B".to_string()]),
+        ("C".to_string(), 1, 0, 1, vec![]),
+    ]);
+    assert_eq!(ast.columns, 3);
+
+    // What follows `end` on the closing line joins the composite's row.
+    let ast = block("block-beta\nblock:g\nA\nend B\nC");
+    assert_eq!(outline(&ast.blocks), vec![
+        ("g".to_string(), 0, 0, 1, vec!["A".to_string()]),
+        ("B".to_string(), 0, 1, 1, vec![]),
+        ("C".to_string(), 1, 0, 1, vec![]),
+    ]);
+}
+
+#[test]
+fn inline_composites_nest() {
+    let ast = block("block-beta\nblock:g block:h X end Y end\nZ");
+
+    assert_eq!(outline(&ast.blocks), vec![
+        ("g".to_string(), 0, 0, 1, vec!["h".to_string(), "Y".to_string()]),
+        ("Z".to_string(), 1, 0, 1, vec![]),
+    ]);
+    let inner = &ast.blocks[0].children[0];
+    assert_eq!((inner.id.as_str(), inner.column, inner.span), ("h", 0, 1));
+    assert_eq!(inner.children[0].id, "X");
+
+    // Both closers on one line.
+    let ast = block("block-beta\nblock:g\nblock:h A\nend end\nB");
+    assert_eq!(outline(&ast.blocks), vec![
+        ("g".to_string(), 0, 0, 1, vec!["h".to_string()]),
+        ("B".to_string(), 1, 0, 1, vec![]),
+    ]);
+}
+
+#[test]
+fn relationships_run_inside_and_between_inline_statements() {
+    let ast = block("block-beta\nblock:g A B A --> B end\nA --> B");
+    assert_eq!(ast.relationships.len(), 2);
+    assert_eq!((ast.relationships[0].from.as_str(), ast.relationships[0].to.as_str()), ("A", "B"));
+    assert!(ast.relationships[0].arrow_at_target);
+
+    // A relationship takes three words and no slot of its own; the cell
+    // after it is separate and opens the next row.
+    let ast = block("block-beta\nA B\nA --> B C");
+    assert_eq!(outline(&ast.blocks), vec![
+        ("A".to_string(), 0, 0, 1, vec![]),
+        ("B".to_string(), 0, 1, 1, vec![]),
+        ("C".to_string(), 1, 0, 1, vec![]),
+    ]);
+    assert_eq!(ast.relationships.len(), 1);
+}
+
+#[test]
+fn columns_auto_is_the_omitted_declaration() {
+    let auto = block("block-beta\ncolumns auto\nA B\nC");
+    let omitted = block("block-beta\nA B\nC");
+    assert_eq!(outline(&auto.blocks), outline(&omitted.blocks));
+    assert_eq!(auto.columns, omitted.columns);
+
+    // A width may share its line with the first row.
+    let ast = block("block-beta\ncolumns 3 A B\nC");
+    assert_eq!(ast.columns, 3);
+    assert_eq!(outline(&ast.blocks), vec![
+        ("A".to_string(), 0, 0, 1, vec![]),
+        ("B".to_string(), 0, 1, 1, vec![]),
+        ("C".to_string(), 1, 0, 1, vec![]),
+    ]);
+}
+
+#[test]
+fn rejects_inline_forms_that_break_the_grid() {
+    for source in [
+        // `end` needs an open composite, wherever it stands.
+        "block-beta\nA end",
+        "block-beta\nblock:g A end end",
+        // A composite that never closes, or closes with nothing inside.
+        "block-beta\nblock:g A",
+        "block-beta\nA block:g B",
+        "block-beta\nblock:g end\nA",
+        // A composite header is one word.
+        "block-beta\nblock:\nA end",
+        "block-beta\nblock:g[Label] A end",
+        // A width comes before the blocks, once.
+        "block-beta\nA columns 3",
+        "block-beta\ncolumns 2 columns 3\nA",
+        "block-beta\ncolumns 0\nA",
+        // A row still has to fit the declared width.
+        "block-beta\nblock:g columns 2 A B C end",
+        // Relationships name declared blocks and do not chain.
+        "block-beta\nblock:g A B A --> B --> C end",
+        "block-beta\nA B\nA --> missing",
+    ] {
+        assert!(parse(source).is_err(), "expected a parse error for {source}");
+    }
 }

@@ -1674,19 +1674,15 @@ impl<'a> Parser<'a> {
         if !matches!(lines.next(), Some("block") | Some("block-beta")) {
             return Err(ParseError::UnexpectedToken("Block diagrams must start with block or block-beta.".to_string()));
         }
-        // Each remaining line is one grid row or one statement. Composite
-        // blocks consume their nested document (through the matching `end`),
-        // so the cursor is threaded through the recursion instead of a plain
-        // line iterator.
-        let statements = lines.collect::<Vec<_>>();
-        let mut cursor = 0_usize;
+        // A grid is read word by word. A composite consumes the words up to
+        // its matching `end` — across lines — so the position is threaded
+        // through the recursion instead of a plain line iterator.
+        let words = lines
+            .map(split_block_cells)
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut position = BlockPosition { line: 0, word: 0 };
         let mut relationships = Vec::new();
-        let grid = parse_block_grid(&statements, &mut cursor, &mut relationships, false)?;
-        if cursor < statements.len() {
-            return Err(ParseError::UnexpectedToken(
-                "Block diagrams cannot contain 'end' without an open nested block.".to_string(),
-            ));
-        }
+        let grid = parse_block_grid(&words, &mut position, &mut relationships, false)?;
         if grid.blocks.is_empty() {
             return Err(ParseError::EmptyInput);
         }
@@ -5364,69 +5360,90 @@ struct ParsedBlockComposite {
     span: usize,
 }
 
+/// Where the parser is in a block document: the line, and the word within it.
+struct BlockPosition {
+    line: usize,
+    word: usize,
+}
+
 /// Parse one block grid: the root document, or a composite's nested document.
 ///
-/// Every source line is one grid row (the subset's existing row model), and
-/// `columns N` may appear once before any block. When it is omitted the widest
-/// row defines the grid width, which is how Mermaid's auto-columns reach a
-/// diagram that does not name a column count. Composite blocks consume their
-/// nested document through the matching `end` and occupy one cell in this
-/// grid; a composite line must be the only statement on its line.
+/// A grid is read word by word, and a source line is one row of the grid being
+/// read (the subset's row model; Mermaid itself only wraps at `columns`). A
+/// composite may open and close anywhere on a line: it takes the words up to
+/// its matching `end` as its own document, occupies one slot in the row where
+/// it opened, and whatever follows its `end` on the closing line continues
+/// that row. `columns N` (or `columns auto`) may appear once before any block;
+/// without it the widest row defines the grid width.
 fn parse_block_grid(
-    statements: &[&str],
-    cursor: &mut usize,
+    words: &[Vec<String>],
+    position: &mut BlockPosition,
     relationships: &mut Vec<BlockRelationship>,
     nested: bool,
 ) -> Result<ParsedBlockGrid, ParseError> {
     let mut declared_columns: Option<usize> = None;
     let mut blocks: Vec<Block> = Vec::new();
     let mut row = 0_usize;
+    let mut column = 0_usize;
     let mut widest_row = 0_usize;
-    loop {
-        let Some(statement) = statements.get(*cursor).copied() else {
-            if nested {
-                return Err(ParseError::UnexpectedToken(
-                    "Nested blocks must be closed with 'end'.".to_string(),
-                ));
+    'grid: loop {
+        let line = words.get(position.line);
+        // The line, and the word in it, are read again on every step: a
+        // composite returns on the line that closed it, which is not the
+        // line it was opened on.
+        let Some(word) = line.and_then(|line| line.get(position.word)) else {
+            if line.is_none() {
+                if nested {
+                    return Err(ParseError::UnexpectedToken(
+                        "Nested blocks must be closed with 'end'.".to_string(),
+                    ));
+                }
+                break 'grid;
             }
-            break;
-        };
-        *cursor += 1;
-        if statement == "end" {
-            if nested {
-                break;
+            // The line is exhausted; a line that placed nothing (a relationship,
+            // or a lone `end`) leaves the row open for the next one.
+            position.line += 1;
+            position.word = 0;
+            if column > 0 {
+                row += 1;
+                column = 0;
             }
-            return Err(ParseError::UnexpectedToken(
-                "Block diagrams cannot contain 'end' without an open nested block.".to_string(),
-            ));
-        }
-        if let Some(value) = statement.strip_prefix("columns ") {
-            if declared_columns.is_some() || !blocks.is_empty() {
-                return Err(ParseError::UnexpectedToken(
-                    "Block diagrams allow one columns declaration before blocks.".to_string(),
-                ));
-            }
-            let parsed = value
-                .trim()
-                .parse::<usize>()
-                .ok()
-                .filter(|value| *value > 0)
-                .ok_or_else(|| {
-                    ParseError::UnexpectedToken(format!(
-                        "Block columns must be a positive integer: {}",
-                        statement
-                    ))
-                })?;
-            declared_columns = Some(parsed);
             continue;
+        };
+        // `columns N` / `columns auto` names the grid width; a word
+        // `columns` that is not followed by a width is an ordinary cell.
+        if word == "columns" {
+            if let Some(width) = line.and_then(|line| line.get(position.word + 1))
+                .filter(|width| *width == "auto" || width.parse::<usize>().is_ok())
+            {
+                if declared_columns.is_some() || !blocks.is_empty() {
+                    return Err(ParseError::UnexpectedToken(
+                        "Block diagrams allow one columns declaration before blocks.".to_string(),
+                    ));
+                }
+                let parsed = if width == "auto" {
+                    None
+                } else {
+                    Some(width.parse::<usize>().ok().filter(|value| *value > 0).ok_or_else(|| {
+                        ParseError::UnexpectedToken(format!(
+                            "Block columns must be a positive integer: columns {}",
+                            width
+                        ))
+                    })?)
+                };
+                declared_columns = parsed;
+                position.word += 2;
+                continue;
+            }
         }
-        if statement == "block" || statement.starts_with("block:") {
-            let header = parse_block_composite(statement)?;
-            let inner = parse_block_grid(statements, cursor, relationships, true)?;
+        if word == "block" || word.starts_with("block:") {
+            let header = parse_block_composite(word)?;
+            position.word += 1;
+            let inner = parse_block_grid(words, position, relationships, true)?;
             if inner.blocks.is_empty() {
                 return Err(ParseError::UnexpectedToken(format!(
                     "Nested blocks must contain at least one block: {}",
-                    statement
+                    word
                 )));
             }
             blocks.push(Block {
@@ -5434,40 +5451,46 @@ fn parse_block_grid(
                 label: header.label,
                 span: header.span,
                 row,
-                column: 0,
+                column,
                 children: inner.blocks,
                 columns: inner.columns,
             });
-            widest_row = widest_row.max(header.span);
-            row += 1;
+            column += header.span;
+            widest_row = widest_row.max(column);
+            // `position` now sits just past the `end`, on the line that
+            // closed the composite; that line still belongs to this row.
             continue;
         }
-        if statement.contains("-->") || statement.contains("--") {
-            relationships.push(parse_block_relationship(statement)?);
-            continue;
-        }
-        let cells = split_block_cells(statement)?;
-        if cells.is_empty() {
-            return Err(ParseError::UnexpectedToken("Block rows cannot be empty.".to_string()));
-        }
-        let mut column = 0_usize;
-        for cell in cells {
-            let (id, label, span, is_space) = parse_block_cell(&cell)?;
-            if !is_space {
-                blocks.push(Block {
-                    id,
-                    label,
-                    span,
-                    row,
-                    column,
-                    children: Vec::new(),
-                    columns: 0,
-                });
+        if word == "end" {
+            if nested {
+                position.word += 1;
+                break 'grid;
             }
-            column += span;
+            return Err(ParseError::UnexpectedToken(
+                "Block diagrams cannot contain 'end' without an open nested block.".to_string(),
+            ));
         }
+        if let Some(end) = line.and_then(|line| block_relationship_end(line, position.word)) {
+            let statement = line.unwrap()[position.word..end].join(" ");
+            relationships.push(parse_block_relationship(&statement)?);
+            position.word = end;
+            continue;
+        }
+        let (id, label, span, is_space) = parse_block_cell(word)?;
+        if !is_space {
+            blocks.push(Block {
+                id,
+                label,
+                span,
+                row,
+                column,
+                children: Vec::new(),
+                columns: 0,
+            });
+        }
+        column += span;
         widest_row = widest_row.max(column);
-        row += 1;
+        position.word += 1;
     }
     if let Some(declared) = declared_columns {
         if widest_row > declared {
@@ -5481,6 +5504,20 @@ fn parse_block_grid(
         columns: declared_columns.unwrap_or(widest_row.max(1)),
         blocks,
     })
+}
+
+/// Where the relationship that starts at `word` ends, as an exclusive word
+/// index; `None` when no relationship starts there.
+///
+/// A relationship is three words — `a --> b`, with the arrow as its own word
+/// and a label keeping its spaces — or one, `a-->b`. The word before an arrow
+/// is its left end. What follows is separate: a cell, or `end`.
+fn block_relationship_end(line: &[String], word: usize) -> Option<usize> {
+    let arrow_follows = line.get(word + 1).is_some_and(|next| next.contains("--"));
+    if !line[word].contains("--") && !arrow_follows {
+        return None;
+    }
+    Some(if arrow_follows { (word + 3).min(line.len()) } else { word + 1 })
 }
 
 /// Parse a composite header: the anonymous `block` opener, or

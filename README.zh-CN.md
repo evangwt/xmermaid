@@ -185,7 +185,7 @@ await renderer.renderToSVGElement(source, { theme });
 
 **甘特 · 饼图 · 旅程：** 完全支持 —— 日期、时长、里程碑、工作日 `excludes`；扇区、标题、`showData`；任务、评分、分区。
 
-**区块图：** `block-beta` —— 平铺列与跨度，外加具名或匿名复合块（`block:id[:span] ... end`），自带嵌套的列、行与跨度；关系可指向任意嵌套层级的单元。
+**区块图：** `block-beta` —— 一个源行即一个网格行，单元可带跨度与 `space`，宽度由 `columns N` 或 `columns auto` 指定（缺省取最宽行）。具名或匿名复合块（`block:id["Label"][:span] ... end`）自带嵌套的列、行与跨度，可跨行书写，也可行内写在一行（`block:g A B end`、`A block:g B end C`）；关系（`--`、`-->`）可指向任意嵌套层级的单元。Mermaid 本身忽略换行、仅在 `columns` 处换行；本子集不这样做。
 
 **架构图：** `architecture-beta` —— 服务可带可选图标（`cloud`、`database`、`disk`、`internet`、`server` 绘制字形，其他名称显示 `?`）、可选图标文本与可选标题；分组渲染为带框盒子，标题栏可带图标，并通过 `in <父分组>` 嵌套；连接点（含 `junction j in <分组>`）；关系 `--`、`-->`、`<--`、`<-->` 可带 `-[标题]` 标签，`{group}` 端点接到所在分组的边框；`title`、`accTitle`、`accDescr` 作为元数据保留。端口字母（`T|B|L|R`）会被解析，但连线接在布局路由到的位置；`align row|column` 提示会被解析并记录但不强制，并以非阻断 warning 说明。
 
