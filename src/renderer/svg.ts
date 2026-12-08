@@ -83,6 +83,10 @@ function flowAxisBoundary(bounds: LayoutNode['bounds'], angle: number, end: 'sou
   return { x: end === 'source' ? sourceX : targetX, y: centerY };
 }
 
+function moveAlong(point: Point, angle: number, distance: number): Point {
+  return { x: point.x + Math.cos(angle) * distance, y: point.y + Math.sin(angle) * distance };
+}
+
 export class SVGRenderer {
   private theme: RenderTheme;
 
@@ -1710,12 +1714,27 @@ export class SVGRenderer {
     const arrowAngle = directFlowEdge || this.theme.curveStyle === 'step'
       ? terminalAngleAtTargetBoundary(edge.target_boundary, targetNode.bounds, edge.final_tangent_angle)
       : edge.final_tangent_angle;
-    const sourceBoundary = directFlowEdge
+    let sourceBoundary = directFlowEdge
       ? flowAxisBoundary(sourceNode.bounds, arrowAngle, 'source')
       : edge.source_boundary;
-    const targetBoundary = directFlowEdge
+    let targetBoundary = directFlowEdge
       ? flowAxisBoundary(targetNode.bounds, arrowAngle, 'target')
       : edge.target_boundary;
+    // A direct edge leaves its source along the arrow's axis; any other
+    // leaves towards the next waypoint. A start marker is oriented by it.
+    const next = edge.waypoints[1] ?? targetBoundary;
+    const startAngle = directFlowEdge
+      ? arrowAngle
+      : Math.atan2(next.y - sourceBoundary.y, next.x - sourceBoundary.x);
+    // A start marker touches its node with its tip and the line begins at
+    // its base, the way the arrowhead does at the other end. A crow's foot
+    // has no tip: it is anchored on the node itself.
+    const pointing = edge.start_marker !== undefined && !edge.start_marker.startsWith('crow_');
+    const half = this.theme.arrowSize / 2;
+    const startAnchor = pointing ? moveAlong(sourceBoundary, startAngle, this.theme.edgeGap + half) : sourceBoundary;
+    const pathSource = pointing
+      ? moveAlong(startAnchor, startAngle, Math.max(0, half * Math.cos(Math.PI / 6) - this.edgeStrokeWidth(edge) / 2))
+      : sourceBoundary;
     const placement = this.edgeHasArrow(edge)
       ? computeArrowPlacement(
         targetBoundary,
@@ -1732,11 +1751,13 @@ export class SVGRenderer {
       };
 
     return {
-      path: this.buildExplicitPath(edge, sourceBoundary, placement.pathEnd, arrowAngle, directFlowEdge),
+      path: this.buildExplicitPath(edge, pathSource, placement.pathEnd, arrowAngle, directFlowEdge),
       arrowTip: placement.arrowTip,
       arrowAnchor: placement.arrowAnchor,
       arrowAngle,
       pathEnd: placement.pathEnd,
+      pathStart: startAnchor,
+      startAngle,
     };
   }
 
