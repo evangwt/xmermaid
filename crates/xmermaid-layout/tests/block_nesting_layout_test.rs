@@ -222,3 +222,37 @@ fn anonymous_composites_lay_out_without_an_id_target() {
     assert_eq!(layout.blocks[0].children.len(), 1);
     assert_siblings_do_not_overlap(&layout.blocks);
 }
+
+#[test]
+fn nested_cells_keep_a_minimum_width_and_the_grid_makes_room() {
+    // Three cells in a composite that occupies one column cannot fit the
+    // default cell: every cell of the grid widens so that none of the nested
+    // ones is narrower than the nested minimum, and the frame holds them.
+    let three = layout("block-beta\nblock:g\nA B C\nend\nD");
+    let group = find(&three.blocks, "g");
+    let d = find(&three.blocks, "D");
+    assert!((d.bounds.width - group.bounds.width).abs() < 0.01);
+    assert!(d.bounds.width > 132.0);
+    for child in &group.children {
+        assert!(child.bounds.width >= 44.0 - 0.01, "{}: {:?}", child.id, child.bounds);
+        assert!(child.bounds.x >= group.bounds.x);
+        assert!(child.bounds.x + child.bounds.width <= group.bounds.x + group.bounds.width + 0.01);
+    }
+
+    // A composite nested in a one-column composite takes the room its own
+    // child needs: it stays inside its parent, beside its siblings, and its
+    // child stays inside it.
+    let deep = layout("block-beta\nblock:h\nX\nblock:i\nY\nend\nZ\nend");
+    let h = find(&deep.blocks, "h");
+    let i = find(&h.children, "i");
+    let y = find(&i.children, "Y");
+    assert!(i.bounds.x + i.bounds.width <= h.bounds.x + h.bounds.width + 0.01);
+    assert!(y.bounds.x >= i.bounds.x);
+    assert!(y.bounds.x + y.bounds.width <= i.bounds.x + i.bounds.width + 0.01);
+    assert_siblings_do_not_overlap(&deep.blocks);
+
+    // Two cells in one column still fill the default cell exactly.
+    let two = layout("block-beta\nblock:g\nA B\nend\nC");
+    assert!((find(&two.blocks, "C").bounds.width - 132.0).abs() < 1e-9);
+    assert!((find(&find(&two.blocks, "g").children, "A").bounds.width - 44.0).abs() < 1e-9);
+}
