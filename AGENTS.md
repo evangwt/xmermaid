@@ -150,7 +150,11 @@ Release/package commands:
 ```bash
 npm run verify:release
 npm run smoke:consumer -- --json
+npm run release:check   # read-only preflight and plan
+npm run release         # tag, push, follow the staging workflow
 ```
+
+The release path, including the maintainer's `npm stage approve`, is `docs/production-release-checklist.md`.
 
 Browser verification:
 
