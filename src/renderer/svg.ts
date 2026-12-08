@@ -8,7 +8,16 @@ import {
   terminalAngleAtTargetBoundary,
   type EdgePathResult,
 } from './edge';
-import { parseFontAwesomeLabel, stripUnknownFontAwesomeToken, type FontAwesomeLabel } from './fontawesome';
+import {
+  fontAwesomeBody,
+  fontAwesomeViewBox,
+  parseFontAwesomeLabel,
+  stripUnknownFontAwesomeToken,
+  type FontAwesomeIcon,
+  type FontAwesomeLabel,
+} from './fontawesome';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function sameCoordinate(a: number, b: number): boolean {
   return Math.abs(a - b) < 1e-6;
@@ -1370,9 +1379,12 @@ export class SVGRenderer {
 
     const labelLines = node.label_lines?.length ? node.label_lines : [node.label];
     const fill = isSafeColorValue(node.style?.color) ? node.style.color : this.theme.colors.nodeText;
-    const fontAwesomeLabel = labelLines.length === 1 ? parseFontAwesomeLabel(labelLines[0]!) : undefined;
+    // The icon token, when a label carries one, starts the first line. It is
+    // read from that line whatever follows it: with a line break after it the
+    // label used to skip this branch and paint the raw token as text.
+      const fontAwesomeLabel = parseFontAwesomeLabel(labelLines[0] ?? '');
     if (fontAwesomeLabel) {
-      this.appendFontAwesomeLabel(g, fontAwesomeLabel, node.center, fill);
+      this.appendFontAwesomeLabel(g, fontAwesomeLabel, labelLines.slice(1), node.center, fill);
     } else {
       const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
       text.setAttribute('text-anchor', 'middle');
@@ -1385,34 +1397,72 @@ export class SVGRenderer {
     return g;
   }
 
-  private appendFontAwesomeLabel(group: SVGGElement, label: FontAwesomeLabel, center: Point, fill: string): void {
+  /** Draw a glyph centered on a point in a `size`-square box. */
+  private appendGlyph(
+    group: SVGGElement,
+    glyph: FontAwesomeIcon,
+    centerX: number,
+    centerY: number,
+    size: number,
+    fill: string,
+    attributes: Record<string, string>,
+  ): void {
+    const element = document.createElementNS(SVG_NS, 'svg');
+    element.setAttribute('role', 'img');
+    for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+    element.setAttribute('x', String(centerX - size / 2));
+    element.setAttribute('y', String(centerY - size / 2));
+    element.setAttribute('width', String(size));
+    element.setAttribute('height', String(size));
+    element.setAttribute('viewBox', fontAwesomeViewBox(glyph));
+    element.setAttribute('fill', fill);
+    element.setAttribute('color', fill);
+    element.innerHTML = fontAwesomeBody(glyph);
+    group.appendChild(element);
+  }
+
+  /**
+   * Draw a `fa:fa-name` label: the glyph, its text on the same line, and the
+   * lines after it stacked below and centered on the anchor.
+   */
+  private appendFontAwesomeLabel(
+    group: SVGGElement,
+    label: FontAwesomeLabel,
+    linesBelow: string[],
+    center: Point,
+    fill: string,
+  ): void {
     const iconSize = this.theme.fontSize;
     const gap = label.text ? 4 : 0;
     const textWidth = label.text ? this.measureText(label.text, this.theme.fontSize) : 0;
     const totalWidth = iconSize + gap + textWidth;
     const startX = center.x - totalWidth / 2;
-    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    icon.setAttribute('data-icon', `fa:${label.name}`);
-    icon.setAttribute('role', 'img');
-    icon.setAttribute('aria-label', label.name);
-    icon.setAttribute('x', String(startX));
-    icon.setAttribute('y', String(center.y - iconSize / 2));
-    icon.setAttribute('width', String(iconSize));
-    icon.setAttribute('height', String(iconSize));
-    icon.setAttribute('viewBox', `0 0 ${label.icon.width ?? 16} ${label.icon.height ?? 16}`);
-    icon.setAttribute('fill', fill);
-    icon.setAttribute('color', fill);
-    icon.innerHTML = label.icon.body;
-    group.appendChild(icon);
+    // Same line step as `paintLabelLines`: the whole stack is centered on
+    // the anchor, so the icon line moves up by half of what is below it.
+    const step = this.theme.fontSize * 1.2;
+    const firstLineY = center.y - (linesBelow.length * step) / 2;
+    this.appendGlyph(group, label.icon, startX + iconSize / 2, firstLineY, iconSize, fill, {
+      'data-icon': `fa:${label.name}`,
+      'aria-label': label.name,
+    });
 
-    if (!label.text) return;
+    if (label.text) {
+      const text = document.createElementNS(SVG_NS, 'text');
+      text.setAttribute('text-anchor', 'middle');
+      text.setAttribute('fill', fill);
+      text.setAttribute('font-family', this.theme.fontFamily);
+      this.paintLabelLines(text, label.text, { x: startX + iconSize + gap + textWidth / 2, y: firstLineY }, this.theme.fontSize, 'center');
+      group.appendChild(text);
+    }
+    if (linesBelow.length === 0) return;
 
-    const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-    text.setAttribute('text-anchor', 'middle');
-    text.setAttribute('fill', fill);
-    text.setAttribute('font-family', this.theme.fontFamily);
-    this.paintLabelLines(text, label.text, { x: startX + iconSize + gap + textWidth / 2, y: center.y }, this.theme.fontSize, 'center');
-    group.appendChild(text);
+    const rest = document.createElementNS(SVG_NS, 'text');
+    rest.setAttribute('text-anchor', 'middle');
+    rest.setAttribute('fill', fill);
+    rest.setAttribute('font-family', this.theme.fontFamily);
+    const belowCenter = firstLineY + step + ((linesBelow.length - 1) * step) / 2;
+    this.paintLabelLines(rest, linesBelow.map(stripUnknownFontAwesomeToken).join('\n'), { x: center.x, y: belowCenter }, this.theme.fontSize, 'center');
+    group.appendChild(rest);
   }
 
   private createNodeShape(node: LayoutNode): SVGElement {

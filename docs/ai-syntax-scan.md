@@ -1,8 +1,8 @@
 # AI-emitted Mermaid syntax — renderer gap scan
 
-- Generated: 2026-12-02T08:26:47.391Z
+- Generated: 2026-12-08T13:57:46.447Z
 - Renderer: `@evangwt/xmermaid@0.4.3` (Mermaid compatibility target 11.16.0)
-- Corpus: 276 probes across 30/30 documented families
+- Corpus: 280 probes across 30/30 documented families
 - Reproduce: `npx vitest run tests/ai-syntax-scan.test.ts`
 
 Result vocabulary: `renders` (clean), `throws` (rejected, message captured),
@@ -15,19 +15,19 @@ rendered executable content — must stay at zero).
 
 | Verdict | Count |
 | --- | ---: |
-| renders | 251 |
+| renders | 255 |
 | literal-markup | 0 |
 | silent-drop | 0 |
 | security-blocked | 11 |
 | throws | 14 |
 | security-leak | 0 |
-| **total** | **276** |
+| **total** | **280** |
 
 ## Coverage by family
 
 | Family | Probes | renders | non-renders |
 | --- | ---: | ---: | ---: |
-| flowchart | 76 | 60 | 16 |
+| flowchart | 80 | 64 | 16 |
 | swimlanes | 4 | 4 | 0 |
 | sequence | 23 | 23 | 0 |
 | class | 16 | 16 | 0 |
@@ -212,6 +212,10 @@ also scanned for unescaped executable tags.
 | flow-label-chinese | flowchart | labels | Chinese label | renders | texts=2 |
 | flow-label-entity | flowchart | labels | HTML entity code label (&#9829;) | renders | texts=2 |
 | flow-label-fontawesome | flowchart | labels | FontAwesome icon label | renders | texts=2 |
+| flow-label-fontawesome-alias | flowchart | labels | FontAwesome 4 alternate name (fa:fa-save is fa:floppy-o) | renders | texts=2 |
+| flow-label-fontawesome-flipped-alias | flowchart | labels | FontAwesome 4 alias that mirrors its parent (fa:fa-arrow-right) | renders | texts=2 |
+| flow-label-fontawesome-default-box | flowchart | labels | FontAwesome 4 icon that omits its size (fa:fa-globe) | renders | texts=2 |
+| flow-label-fontawesome-multiline | flowchart | labels | FontAwesome icon on a label that continues on the next line | renders | texts=3 |
 | swim-basic | swimlanes | family-specific | two lanes with cross-lane edge | renders | texts=4 |
 | swim-labeled-edge | swimlanes | family-specific | labeled edge between lanes | renders | texts=5 |
 | swim-no-direction | swimlanes | structure | swimlane without explicit direction | renders | texts=4 |

@@ -1,24 +1,59 @@
-import { icons as fontAwesomeIcons } from '@iconify-json/fa';
+import { icons as fontAwesomeIconSet } from '@iconify-json/fa';
 
-type FontAwesomeIcon = {
+export type FontAwesomeIcon = {
   body: string;
   width?: number;
   height?: number;
+  /** Mirror the glyph: Font Awesome 4 aliases such as `arrow-right` are their parent flipped. */
+  hFlip?: boolean;
+  vFlip?: boolean;
 };
 
-const LEGACY_ALIASES: Record<string, string> = {
-  car: 'automobile',
-};
+/**
+ * An icon without `width`/`height` is drawn in the set's default box. The
+ * Font Awesome 4 set defaults to 1536, not 16: falling back to 16 drew most
+ * glyphs as a blown-up corner of themselves.
+ */
+const DEFAULT_ICON_WIDTH = fontAwesomeIconSet.width ?? 16;
+const DEFAULT_ICON_HEIGHT = fontAwesomeIconSet.height ?? 16;
+
+export function fontAwesomeViewBox(icon: FontAwesomeIcon): string {
+  return `0 0 ${icon.width ?? DEFAULT_ICON_WIDTH} ${icon.height ?? DEFAULT_ICON_HEIGHT}`;
+}
+
+/**
+ * The SVG body to draw for an icon: the glyph itself, or the glyph mirrored
+ * about the center of its box when the icon is a flipped alias. The mirror is
+ * written in viewBox units, which is the coordinate system the body uses.
+ */
+export function fontAwesomeBody(icon: FontAwesomeIcon): string {
+  const flipX = Boolean(icon.hFlip);
+  const flipY = Boolean(icon.vFlip);
+  if (!flipX && !flipY) return icon.body;
+  const width = icon.width ?? DEFAULT_ICON_WIDTH;
+  const height = icon.height ?? DEFAULT_ICON_HEIGHT;
+  const transform = `translate(${flipX ? width : 0} ${flipY ? height : 0}) scale(${flipX ? -1 : 1} ${flipY ? -1 : 1})`;
+  return `<g transform="${transform}">${icon.body}</g>`;
+}
+
+export function getFontAwesomeIcon(name: string): FontAwesomeIcon | undefined {
+  const icon = fontAwesomeIconSet.icons[name] as FontAwesomeIcon | undefined;
+  if (icon) return icon;
+  // Font Awesome 4 also answers to alternate names (`save` → `floppy-o`).
+  // They are part of the set, so they must not be reported as unknown.
+  const alias = fontAwesomeIconSet.aliases?.[name];
+  if (!alias) return undefined;
+  const parent = fontAwesomeIconSet.icons[alias.parent] as FontAwesomeIcon | undefined;
+  if (!parent) return undefined;
+  return { ...parent, hFlip: alias.hFlip, vFlip: alias.vFlip };
+}
+
 const TOKEN_PATTERN = /\bfa:fa-([A-Za-z0-9-]+)\b/;
 
 export interface FontAwesomeLabel {
   name: string;
   icon: FontAwesomeIcon;
   text: string;
-}
-
-export function getFontAwesomeIcon(name: string): FontAwesomeIcon | undefined {
-  return fontAwesomeIcons.icons[LEGACY_ALIASES[name] ?? name] as FontAwesomeIcon | undefined;
 }
 
 const ICON_TOKEN_PATTERN = /\bfa:fa-([A-Za-z0-9-]+)\b[ \t]*/g;

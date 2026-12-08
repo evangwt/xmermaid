@@ -428,6 +428,42 @@ export const CORPUS = [
     source: lines('flowchart TD', '  A[fa:fa-rocket Launch] --> B'),
     mustContain: ['Launch'],
   },
+  {
+    id: 'flow-label-fontawesome-alias',
+    family: 'flowchart',
+    category: 'labels',
+    variant: 'FontAwesome 4 alternate name (fa:fa-save is fa:floppy-o)',
+    source: lines('flowchart TD', '  A[fa:fa-save Disk] --> B'),
+    mustContain: ['Disk'],
+    mustNotContain: ['fa:fa-save'],
+  },
+  {
+    id: 'flow-label-fontawesome-flipped-alias',
+    family: 'flowchart',
+    category: 'labels',
+    variant: 'FontAwesome 4 alias that mirrors its parent (fa:fa-arrow-right)',
+    source: lines('flowchart TD', '  A[fa:fa-arrow-right Next] --> B'),
+    mustContain: ['Next'],
+    mustNotContain: ['fa:fa-arrow-right'],
+  },
+  {
+    id: 'flow-label-fontawesome-default-box',
+    family: 'flowchart',
+    category: 'labels',
+    variant: 'FontAwesome 4 icon that omits its size (fa:fa-globe)',
+    source: lines('flowchart TD', '  A[fa:fa-globe Web] --> B'),
+    mustContain: ['Web'],
+    mustNotContain: ['fa:fa-globe'],
+  },
+  {
+    id: 'flow-label-fontawesome-multiline',
+    family: 'flowchart',
+    category: 'labels',
+    variant: 'FontAwesome icon on a label that continues on the next line',
+    source: lines('flowchart TD', '  A["fa:fa-globe First line<br/>second line"] --> B'),
+    mustContain: ['First line', 'second line'],
+    mustNotContain: ['fa:fa-globe'],
+  },
 
   // =========================================================================
   // swimlanes

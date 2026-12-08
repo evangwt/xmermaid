@@ -114,8 +114,14 @@ const REPORT_PATH = resolve(process.cwd(), 'docs/ai-syntax-scan.md');
  * blocking) and a junction may live in a group. The align probe flips
  * throws -> renders and a junction-in-group probe joins: corpus 275 -> 276,
  * RENDERS_FLOOR 249 -> 251, THROWS_CEILING 15 -> 14.
+ *
+ * Font Awesome label round: a `fa:fa-name` token is drawn in the glyph's
+ * own box, alternate names (`save` -> `floppy-o`) and mirrored aliases
+ * resolve, and a label that continues on the next line keeps its icon.
+ * Four probes pin these: corpus 276 -> 280, RENDERS_FLOOR 251 -> 255;
+ * throws stay at 14.
  */
-const RENDERS_FLOOR = 251;
+const RENDERS_FLOOR = 255;
 const THROWS_CEILING = 14;
 const SILENT_DROP_CEILING = 0;
 const LITERAL_MARKUP_CEILING = 0;
