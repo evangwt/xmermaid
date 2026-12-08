@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import initWasmPackage, * as wasmPkg from '../pkg/xmermaid_wasm.js';
@@ -27,6 +27,8 @@ import {
  */
 
 const REPORT_PATH = resolve(process.cwd(), 'docs/ai-syntax-scan.md');
+/** The report without the one line every run rewrites. */
+const withoutGeneratedTime = (report: string): string => report.replace(/^- Generated: .*$/m, '');
 
 /**
  * Gap thresholds. The scan used to be diagnostic-only; these lock in the
@@ -242,7 +244,13 @@ describe('AI-syntax scan (diagnostic)', () => {
         caseCount: CORPUS.length,
       },
     });
-    writeFileSync(REPORT_PATH, report, 'utf8');
+    // A run that found nothing new leaves the file as it is. Rewriting it for
+    // the sake of the generation time alone would leave a clean tree dirty,
+    // and the release preflight refuses a dirty tree.
+    const onDisk = existsSync(REPORT_PATH) ? readFileSync(REPORT_PATH, 'utf8') : '';
+    if (withoutGeneratedTime(onDisk) !== withoutGeneratedTime(report)) {
+      writeFileSync(REPORT_PATH, report, 'utf8');
+    }
 
     // Hard security assertion: no injection probe may render executable
     // content, neither under the default policy nor with the post-render
