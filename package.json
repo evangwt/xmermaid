@@ -37,6 +37,8 @@
     "build:js": "rollup -c",
     "build": "npm run build:wasm -- --clean-output && npm run build:js && node scripts/copy-wasm-dist.cjs",
     "verify:release": "node scripts/verify-release.cjs",
+    "release:check": "node scripts/release.cjs --check",
+    "release": "node scripts/release.cjs",
     "smoke:consumer": "node scripts/consumer-smoke.cjs",
     "test": "vitest run",
     "test:watch": "vitest",

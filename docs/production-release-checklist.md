@@ -1,10 +1,10 @@
 # Production Release Checklist
 
-This checklist is the release-facing contract for xmermaid 0.1.x. It covers the current browser SDK only.
+This checklist is the release-facing contract for xmermaid. It covers the current browser SDK only.
 
 ## Scope
 
-- xmermaid is flowchart-focused and provides partial Mermaid support.
+- xmermaid provides partial Mermaid support; its README lists which families render and how far.
 - The release must not claim full Mermaid compatibility.
 - The package must support browser-side SVG rendering for basic flowcharts, publish the `@evangwt/xmermaid/editor` live editor subpath, verify default bundle-relative WASM asset loading in Chrome, and run the live editor browser smoke path through the `@evangwt/xmermaid/editor` subpath with multi-diagram selection, visual rename, preview-only direction control, source direction edit, unsupported visual edit blocking, share hash generation, and SVG export readiness.
 - Node/SSR parsing of the root ESM entry and CommonJS `require('@evangwt/xmermaid')` are package compatibility checks, not Node rendering promises.
@@ -36,6 +36,26 @@ This checklist is the release-facing contract for xmermaid 0.1.x. It covers the 
 - Push an annotated `v<package.json version>` tag after the release matrix passes. The `Publish xmermaid to npm` workflow validates the tag/version match, reruns the matrix, and stages the public package for approval.
 - npm staging uses the repository's configured npm trusted publisher with GitHub Actions OIDC (`id-token: write`) and emits provenance. It does not require a long-lived npm token in the workflow.
 - Staged publishing requires npm CLI 11.15.0 or later. The workflow pins npm 11.17.0; a package maintainer must review and approve the staged package with npm 2FA before the version becomes publicly available.
+
+### One command
+
+`scripts/release.cjs` walks that path, so a release takes one command and one
+2FA approval:
+
+- `npm run release:check` is read-only. It verifies the checkout (clean tree,
+  `main`, nothing to rebase onto, push access, no `v<version>` tag, the version
+  not yet on the registry, a signed-in GitHub CLI), runs the release matrix,
+  packs into a temporary directory to check the tarball against the package
+  requirements above, and prints the plan.
+- `npm run release` repeats the preflight, tags `v<version>`, pushes the tag
+  and then `main`, follows the workflow run, and prints the `npm stage approve`
+  step. It writes nothing when a check fails, and it never publishes from the
+  working machine.
+- `npm run release -- --app` waits until the version is public, then pins
+  xmermaid-live to it from the registry and runs that app's `npm run verify`.
+
+`tests/release.test.ts` runs the script against a local bare repository with
+`npm` and `gh` stand-ins.
 
 ## Package Requirements
 
