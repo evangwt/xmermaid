@@ -44,9 +44,10 @@ This checklist is the release-facing contract for xmermaid. It covers the curren
 
 - `npm run release:check` is read-only. It verifies the checkout (clean tree,
   `main`, nothing to rebase onto, push access, no `v<version>` tag, the version
-  not yet on the registry, a signed-in GitHub CLI), runs the release matrix,
-  packs into a temporary directory to check the tarball against the package
-  requirements above, and prints the plan.
+  not yet on the registry, `npm audit` at the level the publish workflow
+  enforces, a signed-in GitHub CLI), runs the release matrix, packs into a
+  temporary directory to check the tarball against the package requirements
+  above, and prints the plan.
 - `npm run release` repeats the preflight, tags `v<version>`, pushes the tag
   and then `main`, follows the workflow run, and prints the `npm stage approve`
   step. It writes nothing when a check fails, and it never publishes from the

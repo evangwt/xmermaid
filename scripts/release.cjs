@@ -25,6 +25,9 @@ const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 
 const BRANCH = 'main';
+// The registry the publish workflow audits the dependency tree against.
+const REGISTRY = 'https://registry.npmjs.org';
+const AUDIT_ARGS = ['audit', '--audit-level=high', `--registry=${REGISTRY}`];
 
 // docs/production-release-checklist.md, "Package Requirements".
 const REQUIRED_FILES = [
@@ -180,6 +183,15 @@ async function preflight(context) {
     registry.status === 0
       ? 'it is already published'
       : notFound ? '' : `the registry could not be asked: ${registry.stderr.trim()}`,
+  );
+
+  // The publish workflow stops on a high-severity advisory. Ask the same
+  // question here, while nothing has been pushed.
+  const audit = await run('npm', AUDIT_ARGS, { cwd: repo });
+  check(
+    'npm audit finds no high-severity advisory, as the publish workflow requires',
+    audit.status === 0,
+    audit.status === 0 ? '' : (audit.stdout || audit.stderr).trim(),
   );
 
   const ghAuth = await run('gh', ['auth', 'status'], { cwd: repo });

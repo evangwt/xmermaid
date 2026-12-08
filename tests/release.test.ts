@@ -122,6 +122,10 @@ if (command === 'view') {
 }
 if (command === 'run' && rest[0] === 'verify:release') process.exit(Number(knob('matrix-exit') ?? 0));
 if (command === 'run' && rest[0] === 'verify') process.exit(Number(knob('live-verify-exit') ?? 0));
+if (command === 'audit') {
+  if (knob('audit-exit')) console.log('# npm audit report\\n\\nws  8.0.0 - 8.22.2\\nSeverity: high');
+  process.exit(Number(knob('audit-exit') ?? 0));
+}
 if (command === 'pack') {
   const destination = process.argv[process.argv.indexOf('--pack-destination') + 1];
   const files = ['package.json', 'README.md', 'LICENSE', 'dist/index.d.ts', 'dist/support.d.ts',
@@ -246,6 +250,7 @@ describe('release script', () => {
     expect(output).toContain('[PASS] github/main has nothing to rebase onto: 1 commit to push');
     expect(output).toContain(`[PASS] tag ${TAG} does not exist yet`);
     expect(output).toContain(`[PASS] ${NAME}@${VERSION} is not on the registry yet`);
+    expect(output).toContain('[PASS] npm audit finds no high-severity advisory, as the publish workflow requires');
     expect(output).toContain('[PASS] release matrix (npm run verify:release) passes');
     expect(output).toContain('[PASS] the packed tarball carries every required file');
     expect(output).toContain(
@@ -274,6 +279,9 @@ describe('release script', () => {
     }],
     ['a registry that cannot be asked', `${NAME}@${VERSION} is not on the registry yet: the registry could not be asked: npm error code ENOTFOUND`, (box: Sandbox) => {
       box.state('registry-down', '1');
+    }],
+    ['a dependency tree the audit refuses', 'npm audit finds no high-severity advisory, as the publish workflow requires: # npm audit report\n\nws  8.0.0 - 8.22.2\nSeverity: high', (box: Sandbox) => {
+      box.state('audit-exit', '1');
     }],
     ['a failing release matrix', 'release matrix (npm run verify:release) passes', (box: Sandbox) => {
       box.state('matrix-exit', '1');
