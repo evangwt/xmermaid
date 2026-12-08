@@ -53,7 +53,8 @@ This checklist is the release-facing contract for xmermaid. It covers the curren
   step. It writes nothing when a check fails, and it never publishes from the
   working machine.
 - `npm run release -- --app` waits until the version is public, then pins
-  xmermaid-live to it from the registry and runs that app's `npm run verify`.
+  xmermaid-live to it from the registry (its lockfile has to name the
+  published tarball) and runs that app's `npm run verify`.
 
 `tests/release.test.ts` runs the script against a local bare repository with
 `npm` and `gh` stand-ins.

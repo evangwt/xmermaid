@@ -23,6 +23,8 @@ const SCRIPT = resolve(process.cwd(), 'scripts/release.cjs');
 const NAME = '@evangwt/xmermaid';
 const VERSION = '9.9.9';
 const TAG = `v${VERSION}`;
+const VENDOR_SPEC = `file:vendor/evangwt-xmermaid-${VERSION}.tgz`;
+const REGISTRY_TARBALL = `https://registry.npmjs.org/@evangwt/xmermaid/-/xmermaid-${VERSION}.tgz`;
 const REMOTE_URL = 'https://github.com/example/xmermaid';
 const STAGE_ID = '11111111-2222-3333-4444-555555555555';
 
@@ -87,7 +89,19 @@ function sandbox(): Sandbox {
   writeFileSync(join(live, 'package.json'), `${JSON.stringify({
     name: 'xmermaid-live',
     version: '0.0.0',
-    dependencies: { [NAME]: `file:vendor/evangwt-xmermaid-${VERSION}.tgz` },
+    dependencies: { [NAME]: VENDOR_SPEC },
+  }, null, 2)}\n`);
+  // An app on a vendored build: the lock entry holds the `file:` tarball, which
+  // is how the app carries a release until it is published.
+  writeFileSync(join(live, 'package-lock.json'), `${JSON.stringify({
+    name: 'xmermaid-live',
+    version: '0.0.0',
+    lockfileVersion: 3,
+    requires: true,
+    packages: {
+      '': { name: 'xmermaid-live', version: '0.0.0', dependencies: { [NAME]: VENDOR_SPEC } },
+      [`node_modules/${NAME}`]: { version: VERSION, resolved: VENDOR_SPEC, integrity: `sha512-vendored-${VERSION}` },
+    },
   }, null, 2)}\n`);
   git(live, ['init', '-b', 'main']);
   git(live, ['config', 'user.name', 'Release Test']);
@@ -108,7 +122,8 @@ if (command === 'view') {
   const spec = rest[0];
   const version = spec.slice(spec.lastIndexOf('@') + 1);
   if (knob('published') === version) {
-    console.log(process.argv.includes('--json') ? JSON.stringify(version) : version);
+    if (rest[1] === 'dist.integrity') console.log(JSON.stringify('sha512-' + version));
+    else console.log(process.argv.includes('--json') ? JSON.stringify(version) : version);
     process.exit(0);
   }
   if (knob('registry-down')) {
@@ -136,7 +151,10 @@ if (command === 'pack') {
   process.exit(0);
 }
 if (command === 'install') {
-  const spec = pkg().dependencies['@evangwt/xmermaid'];
+  const exact = process.argv.indexOf('--save-exact');
+  const spec = exact === -1
+    ? pkg().dependencies['@evangwt/xmermaid']
+    : process.argv[exact + 1].slice(process.argv[exact + 1].lastIndexOf('@') + 1);
   if (!/^\\d+\\.\\d+\\.\\d+$/.test(spec) || knob('published') !== spec) {
     console.error('npm error code E404: no matching version');
     process.exit(1);
@@ -144,6 +162,22 @@ if (command === 'install') {
   const installed = path.join('node_modules', '@evangwt', 'xmermaid');
   mkdirSync(installed, { recursive: true });
   writeFileSync(path.join(installed, 'package.json'), JSON.stringify({ name: '@evangwt/xmermaid', version: spec }));
+  // As npm does: an install by name and version writes the manifest and moves
+  // the lock entry to the registry, and an install with no argument leaves a
+  // lock that already carries this version as it is.
+  if (exact !== -1 && !knob('stale-lock')) {
+    const manifest = pkg();
+    manifest.dependencies['@evangwt/xmermaid'] = spec;
+    writeFileSync('package.json', JSON.stringify(manifest, null, 2) + '\\n');
+    const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
+    lock.packages[''].dependencies['@evangwt/xmermaid'] = spec;
+    lock.packages['node_modules/@evangwt/xmermaid'] = {
+      version: spec,
+      resolved: 'https://registry.npmjs.org/@evangwt/xmermaid/-/xmermaid-' + spec + '.tgz',
+      integrity: 'sha512-' + spec,
+    };
+    writeFileSync('package-lock.json', JSON.stringify(lock, null, 2) + '\\n');
+  }
   console.log('added 1 package');
   process.exit(0);
 }
@@ -478,13 +512,35 @@ describe('release script', () => {
     expect(box.liveManifest().dependencies[NAME]).toBe(VERSION);
     const installed = JSON.parse(readFileSync(join(box.live, 'node_modules', '@evangwt', 'xmermaid', 'package.json'), 'utf8'));
     expect(installed).toMatchObject({ name: NAME, version: VERSION });
+    // The lock follows the manifest, though the app already held this version
+    // as a vendored tarball.
+    expect(JSON.parse(readFileSync(join(box.live, 'package-lock.json'), 'utf8')).packages[`node_modules/${NAME}`])
+      .toEqual({ version: VERSION, resolved: REGISTRY_TARBALL, integrity: `sha512-${VERSION}` });
     const commands = box.calls().map(call => `${call.shim} ${call.args.join(' ')}`);
-    expect(commands).toContain('npm install');
+    expect(commands).toContain(`npm install --save-exact ${NAME}@${VERSION} --registry=https://registry.npmjs.org --no-audit --no-fund`);
     expect(commands).toContain('npm run verify');
     expect(box.calls().filter(call => call.args.join(' ').startsWith('install') || call.args.join(' ') === 'run verify')
       .every(call => call.cwd === realpathSync(box.live))).toBe(true);
     expect(output).toContain(`Ready to commit, for example:`);
     expect(output).toContain(`chore: pin ${NAME} ${VERSION} from the registry`);
+  });
+
+  it('--app refuses a lock that still points at the vendored tarball', () => {
+    // The app's contract tests read its lock; a pin that only looks like one
+    // must not be reported as done.
+    const box = sandbox();
+    box.state('published', VERSION);
+    box.state('stale-lock', '1');
+
+    const result = box.run(['--app']);
+    const output = outputOf(result);
+
+    expect(result.status, output).toBe(1);
+    expect(output).toContain(`package-lock.json does not lock ${NAME}@${VERSION} to the published tarball:`);
+    expect(output).toContain(`resolved   ${VENDOR_SPEC}   (expected ${REGISTRY_TARBALL})`);
+    expect(output).toContain(`integrity  sha512-vendored-${VERSION}   (expected sha512-${VERSION})`);
+    expect(box.calls().filter(call => call.shim === 'npm' && call.args.join(' ') === 'run verify')).toHaveLength(0);
+    expect(output).not.toContain('Ready to commit');
   });
 
   it('--app refuses an app checkout with uncommitted changes', () => {

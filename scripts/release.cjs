@@ -29,6 +29,12 @@ const BRANCH = 'main';
 const REGISTRY = 'https://registry.npmjs.org';
 const AUDIT_ARGS = ['audit', '--audit-level=high', `--registry=${REGISTRY}`];
 
+// Where the registry keeps a version's tarball.
+function registryTarball(name, version) {
+  const match = /^(?:@([^/]+)\/)?(.+)$/.exec(name);
+  return `${REGISTRY}/${match[1] ? `@${match[1]}/` : ''}${match[2]}/-/${match[2]}-${version}.tgz`;
+}
+
 // docs/production-release-checklist.md, "Package Requirements".
 const REQUIRED_FILES = [
   'dist/index.d.ts',
@@ -375,21 +381,38 @@ async function pinApp(context) {
     console.error(`xmermaid-live has uncommitted changes; commit them first so the pin is its own change:\n${status}`);
     return 1;
   }
-
-  const manifestPath = join(liveDir, 'package.json');
-  const manifest = readPackage(liveDir);
-  manifest.dependencies[pkg.name] = version;
-  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  const integrity = JSON.parse(await capture(
+    'npm', ['view', spec, 'dist.integrity', '--json', `--registry=${REGISTRY}`], { cwd: repo },
+  ));
 
   console.log(`Pinning ${pkg.name} to ${version} from the registry...`);
-  const installed = await run('npm', ['install'], { cwd: liveDir, inherit: true });
+  // Installed by name and version. `npm install` on its own keeps a locked
+  // `file:` tarball that already carries this version, and so does a manifest
+  // edited by hand, which is how the app holds a release before it is
+  // published.
+  const installed = await run('npm', [
+    'install', '--save-exact', spec, `--registry=${REGISTRY}`, '--no-audit', '--no-fund',
+  ], { cwd: liveDir, inherit: true });
   if (installed.status !== 0) return 1;
   const actual = readPackage(join(liveDir, 'node_modules', pkg.name)).version;
   if (actual !== version) {
     console.error(`npm installed ${pkg.name}@${actual} instead of ${version}.`);
     return 1;
   }
-  console.log(`\nInstalled ${pkg.name}@${actual}. Running the app's verification (npm run verify)...`);
+  // The app's contract tests read its lock; it has to hold the published
+  // tarball, not the vendored one.
+  const lockPath = join(liveDir, 'package-lock.json');
+  const entry = existsSync(lockPath)
+    ? JSON.parse(readFileSync(lockPath, 'utf8')).packages?.[`node_modules/${pkg.name}`]
+    : undefined;
+  const tarball = registryTarball(pkg.name, version);
+  if (entry?.resolved !== tarball || entry.integrity !== integrity) {
+    console.error(`package-lock.json does not lock ${spec} to the published tarball:`);
+    console.error(`  resolved   ${entry?.resolved ?? '(no entry)'}   (expected ${tarball})`);
+    console.error(`  integrity  ${entry?.integrity ?? '(none)'}   (expected ${integrity})`);
+    return 1;
+  }
+  console.log(`\nInstalled ${pkg.name}@${actual} (${integrity}). Running the app's verification (npm run verify)...`);
   const verified = await run('npm', ['run', 'verify'], { cwd: liveDir, inherit: true });
   if (verified.status !== 0) return 1;
 
