@@ -159,7 +159,13 @@ appendFileSync(path.join(state, 'calls.log'), JSON.stringify({ shim: 'gh', args:
 const knob = name => existsSync(path.join(state, name)) ? readFileSync(path.join(state, name), 'utf8').trim() : null;
 if (command === 'auth' && rest[0] === 'status') process.exit(knob('gh-logged-out') ? 1 : 0);
 if (command === 'run' && rest[0] === 'list') {
-  console.log(JSON.stringify(knob('run-tag') ? [{ databaseId: 4242, headBranch: knob('run-tag') }] : []));
+  const head = require('node:child_process').execSync('git rev-parse HEAD', { encoding: 'utf8' }).trim();
+  // A tag that was pushed before leaves an earlier run under the same name,
+  // and the list does not promise an order.
+  const runs = [];
+  if (knob('run-tag') && knob('stale-run')) runs.push({ databaseId: 1111, headBranch: knob('run-tag'), headSha: '1'.repeat(40) });
+  if (knob('run-tag')) runs.push({ databaseId: 4242, headBranch: knob('run-tag'), headSha: head });
+  console.log(JSON.stringify(runs));
   process.exit(0);
 }
 if (command === 'run' && rest[0] === 'watch') process.exit(Number(knob('watch-exit') ?? 0));
@@ -367,6 +373,23 @@ describe('release script', () => {
     expect(box.rendererGit(['ls-remote', 'github', 'main']).split('\t')[0]).toBe(head);
     expect(box.rendererGit(['ls-remote', '--tags', 'github'])).toContain(`refs/tags/${TAG}`);
     expect(box.calls().filter(call => call.shim === 'gh' && call.args[1] === 'watch')).toHaveLength(1);
+  });
+
+  it('follows the run of the tagged commit, not an earlier run of the same tag name', () => {
+    // A tag pushed again leaves the first run behind under its name, and that
+    // run may be listed first.
+    const box = sandbox();
+    box.state('run-tag', TAG);
+    box.state('stale-run', '1');
+
+    const result = box.run([]);
+    const output = outputOf(result);
+
+    expect(result.status, output).toBe(0);
+    expect(output).toContain('https://github.com/example/xmermaid/actions/runs/4242');
+    expect(output).not.toContain('runs/1111');
+    expect(box.calls().filter(call => call.shim === 'gh' && call.args[1] === 'watch').map(call => call.args[2]))
+      .toEqual(['4242']);
   });
 
   it('pushes the tag before the branch, so a refused branch push leaves the release under way', () => {

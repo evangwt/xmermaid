@@ -323,16 +323,18 @@ async function release(context) {
   return branchPushed.status === 0 ? 0 : 1;
 }
 
-// The workflow run a tag push started shows the tag as its head branch; it can
-// take a moment to appear.
+// The workflow run a tag push started shows the tag as its head branch. A tag
+// that was pushed before leaves an earlier run under the same name, so the
+// run is the one whose head is the commit the tag points at. It can take a
+// moment to appear.
 async function findRun(report) {
   const waitMs = Number(process.env.XMERMAID_RELEASE_RUN_WAIT_MS ?? 180_000);
   for (let waited = 0; waited <= waitMs; waited += 5000) {
     const runs = JSON.parse(await capture('gh', [
       'run', 'list', '--repo', report.workflowSlug, '--workflow', report.workflow,
-      '--event', 'push', '--limit', '20', '--json', 'databaseId,headBranch',
+      '--event', 'push', '--limit', '20', '--json', 'databaseId,headBranch,headSha',
     ], { cwd: report.repo }));
-    const matching = runs.find(entry => entry.headBranch === report.tag);
+    const matching = runs.find(entry => entry.headBranch === report.tag && entry.headSha === report.head);
     if (matching) return matching.databaseId;
     if (waited + 5000 <= waitMs) await sleep(5000);
   }
