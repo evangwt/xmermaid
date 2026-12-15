@@ -1,7 +1,7 @@
 # AI-emitted Mermaid syntax — renderer gap scan
 
-- Generated: 2026-12-08T12:24:43.298Z
-- Renderer: `@evangwt/xmermaid@0.4.3` (Mermaid compatibility target 11.16.0)
+- Generated: 2026-12-15T11:07:12.187Z
+- Renderer: `@evangwt/xmermaid@1.0.0` (Mermaid compatibility target 11.16.0)
 - Corpus: 294 probes across 30/30 documented families
 - Reproduce: `npx vitest run tests/ai-syntax-scan.test.ts`
 
