@@ -48,7 +48,10 @@ pub fn layout(gantt: &GanttAst, config: &LayoutConfig) -> LayoutResult {
         let start_offset = task_offset(gantt, &task.start, &mut Vec::new());
         let x = config.padding + (start_offset - first_day) * DAY_WIDTH + task_width / 2.0;
         let y = config.padding + title_offset + index as f64 * ROW_HEIGHT + TASK_HEIGHT / 2.0;
-        width = width.max(x + task_width / 2.0 + config.padding);
+        // A milestone's duration stays zero and its diamond stays compact.
+        // The caption is painted beside it rather than across its center.
+        let caption = if task.milestone { label_width + 10.0 } else { 0.0 };
+        width = width.max(x + task_width / 2.0 + caption + config.padding);
         let shape = if task.milestone { NodeShape::Diamond } else { NodeShape::RoundedRect };
         let style = state_fill(task.state, task.milestone).map(|fill| NodeStyle {
             fill: Some(fill.to_string()),

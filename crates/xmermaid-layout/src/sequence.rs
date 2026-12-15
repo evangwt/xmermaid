@@ -68,6 +68,7 @@ pub fn layout(diagram: &SequenceAst, config: &LayoutConfig) -> LayoutResult {
         &header_widths,
         config.h_spacing.max(MIN_PARTICIPANT_GAP),
     );
+    let header_y = config.padding + if diagram.boxes.is_empty() { 0.0 } else { 26.0 };
     let mut cursor_x = config.padding + left_note_space + 28.0;
     let mut participant_x = HashMap::new();
     let participants = diagram
@@ -88,7 +89,7 @@ pub fn layout(diagram: &SequenceAst, config: &LayoutConfig) -> LayoutResult {
                 },
                 header: Bounds {
                     x: center_x - header_width / 2.0,
-                    y: config.padding,
+                    y: header_y,
                     width: header_width,
                     height: HEADER_HEIGHT,
                 },
@@ -101,7 +102,7 @@ pub fn layout(diagram: &SequenceAst, config: &LayoutConfig) -> LayoutResult {
         + config.padding
         + 28.0;
 
-    let mut y = config.padding + HEADER_HEIGHT + ROW_HEIGHT;
+    let mut y = header_y + HEADER_HEIGHT + ROW_HEIGHT;
     let mut messages = Vec::new();
     let mut notes = Vec::new();
     let mut activations = Vec::new();
@@ -330,29 +331,16 @@ pub fn layout(diagram: &SequenceAst, config: &LayoutConfig) -> LayoutResult {
                 .boxes
                 .iter()
                 .filter_map(|box_group| {
-                    let columns: Vec<f64> = box_group
-                        .participants
-                        .iter()
-                        .filter_map(|id| participant_x.get(id.as_str()).copied())
-                        .collect();
-                    if columns.is_empty() {
-                        return None;
+                    let mut left = f64::INFINITY;
+                    let mut right = f64::NEG_INFINITY;
+                    for id in &box_group.participants {
+                        if let Some(&i) = participant_indices.get(id.as_str()) {
+                            let header = &participants[i].header;
+                            left = left.min(header.x);
+                            right = right.max(header.x + header.width);
+                        }
                     }
-                    let widths: Vec<f64> = box_group
-                        .participants
-                        .iter()
-                        .filter_map(|id| {
-                            diagram
-                                .participants
-                                .iter()
-                                .find(|participant| &participant.id == id)
-                                .map(|participant| participant_width(&participant.label))
-                        })
-                        .collect();
-                    let left = columns.iter().copied().fold(f64::MAX, f64::min)
-                        - widths.iter().copied().fold(0.0, f64::max) / 2.0;
-                    let right = columns.iter().copied().fold(f64::MIN, f64::max)
-                        + widths.iter().copied().fold(0.0, f64::max) / 2.0;
+                    if left > right { return None; }
                     Some(SequenceBoxLayout {
                         label: box_group.label.clone(),
                         color: box_group.color.clone(),

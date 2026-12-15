@@ -79,7 +79,7 @@ export class XMermaid {
     // matching Mermaid's directive-over-config precedence.
     const themeOverride = resolveSourceTheme(source) ?? options.theme;
     const renderer = themeOverride ? new SVGRenderer(themeOverride) : this.renderer;
-    const svg = renderer.render(layout);
+    const svg = renderer.render(layout, support.diagramType);
     if (securityPolicy.sanitizeSvg) {
       sanitizeSvgElement(svg);
     }
@@ -87,7 +87,8 @@ export class XMermaid {
     return {
       diagramType: support.diagramType,
       diagnostics,
-      dimensions: layout.dimensions,
+      // The rendered viewBox can grow for a loop or an outside label.
+      dimensions: { width: Number(svg.getAttribute('width')), height: Number(svg.getAttribute('height')) },
       svg,
     };
   }

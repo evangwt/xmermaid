@@ -231,3 +231,9 @@ Be direct.
 - Do not bury failures.
 
 The standard is simple: make the system more true than it was before.
+
+## SDK regression checks for complex diagrams
+
+- Trace the public API in `src/xmermaid.ts` through `src/support.ts` and the actual parser, layout and renderer. A catalog entry, editor example or fallback SVG is not a passing diagram. Record the fixture, SDK/WASM versions and which stage rejected it.
+- Pair a dense positive fixture (branches, a return edge, mixed-width labels and nested boundaries) with a malformed or unsupported neighbor. Check arrow direction and tangency, label clearance, node intersections and viewBox clipping in both themes. Keep security rejections intact.
+- With matching WASM built, run `npm test -- tests/renderer-lanes-real-wasm.test.ts tests/svg-geometry-regression.test.ts` plus the changed family’s tests. Verify actual SVG output in the browser before claiming visual quality. Report SDK results separately from the standalone Live app.

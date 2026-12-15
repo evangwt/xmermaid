@@ -1,6 +1,6 @@
 # AI-emitted Mermaid syntax — renderer gap scan
 
-- Generated: 2026-12-15T11:07:12.187Z
+- Generated: 2026-12-15T11:37:46.804Z
 - Renderer: `@evangwt/xmermaid@1.0.0` (Mermaid compatibility target 11.16.0)
 - Corpus: 294 probes across 30/30 documented families
 - Reproduce: `npx vitest run tests/ai-syntax-scan.test.ts`
@@ -273,7 +273,7 @@ also scanned for unescaped executable tags.
 | gantt-after | gantt | family-specific | after dependency | renders | texts=2 |
 | gantt-crit | gantt | family-specific | crit task state | renders | texts=1 |
 | pie-basic | pie | family-specific | title + numeric slices | renders | texts=3 |
-| pie-showdata | pie | family-specific | showData directive | renders | texts=5 |
+| pie-showdata | pie | family-specific | showData directive | renders | texts=3 |
 | pie-emoji | pie | labels | emoji slice labels | renders | texts=2 |
 | pie-chinese | pie | labels | Chinese slice label | renders | texts=1 |
 | quadrant-basic | quadrant | family-specific | axes, quadrants, one point | renders | texts=7 |

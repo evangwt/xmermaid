@@ -527,7 +527,11 @@ export function computeBezierPath(
     const dy = targetBoundary.y - start.y;
     const dist = Math.sqrt(dx * dx + dy * dy);
     const tension = Math.min(dist * 0.4, 50);
-    const isVertical = Math.abs(dy) >= Math.abs(dx);
+    // A wide rectangle can be entered through its top even if |dx| > |dy|.
+    // End tangent must be normal to that side, not parallel to its edge.
+    const face = terminalAngleAtTargetBoundary(targetBoundary, toBounds, Math.atan2(dy, dx));
+    const isVertical = (toShape === 'Rectangle' || toShape === 'RoundedRect')
+      ? Math.abs(Math.sin(face)) > .5 : Math.abs(dy) >= Math.abs(dx);
 
     let cp1x: number, cp1y: number, cp2x: number, cp2y: number;
     if (isVertical) {

@@ -141,6 +141,7 @@ impl<'a> Parser<'a> {
         let mut events = Vec::new();
         let mut blocks = Vec::new();
         let mut boxes = Vec::<SequenceBox>::new();
+        let mut in_box = false;
         let mut open_activations = std::collections::HashMap::<String, usize>::new();
         for line in body_lines(self.input) {
             let statement = line.trim();
@@ -151,44 +152,46 @@ impl<'a> Parser<'a> {
             // `box [color] [label]` opens a participant group; `end` closes it
             // when no control block is open.
             if let Some(box_group) = parse_sequence_box_start(statement)? {
+                if in_box {
+                    return Err(ParseError::UnexpectedToken("Nested sequence boxes are not supported".to_string()));
+                }
+                in_box = true;
                 boxes.push(box_group);
                 continue;
             }
-            if statement.eq_ignore_ascii_case("end") && blocks.is_empty() && !boxes.is_empty() {
+            if statement.eq_ignore_ascii_case("end") && blocks.is_empty() && in_box {
+                in_box = false;
                 continue; // box group closed; membership was recorded on the fly
             }
 
             // `create participant X` / `create actor X` / `destroy X`
             if let Some(created) = parse_sequence_create(statement)? {
                 let created_id = created.participant.id.clone();
+                if in_box { register_box_member(&mut boxes, &created_id); }
                 upsert_sequence_participant(&mut participants, created.participant);
-                register_box_membership(&mut boxes, &participants);
                 events.push(SequenceEvent::Create { participant: created_id });
                 continue;
             }
             if let Some(destroyed) = parse_sequence_destroy(statement)? {
                 add_inferred_sequence_participant(&mut participants, &destroyed);
-                register_box_membership(&mut boxes, &participants);
                 events.push(SequenceEvent::Destroy { participant: destroyed });
                 continue;
             }
 
             if let Some(participant) = parse_sequence_participant(statement)? {
+                if in_box { register_box_member(&mut boxes, &participant.id); }
                 upsert_sequence_participant(&mut participants, participant);
-                register_box_membership(&mut boxes, &participants);
                 continue;
             }
             if let Some(note) = parse_sequence_note(statement)? {
                 for participant in &note.participants {
                     add_inferred_sequence_participant(&mut participants, participant);
                 }
-                register_box_membership(&mut boxes, &participants);
                 events.push(note.into_event());
                 continue;
             }
             if let Some(activation) = parse_sequence_activation(statement)? {
                 add_inferred_sequence_participant(&mut participants, &activation.participant);
-                register_box_membership(&mut boxes, &participants);
                 if activation.active {
                     open_sequence_activation(&mut open_activations, &activation.participant);
                 } else {
@@ -232,7 +235,6 @@ impl<'a> Parser<'a> {
             if let Some(message) = parse_sequence_message(statement)? {
                 add_inferred_sequence_participant(&mut participants, &message.from);
                 add_inferred_sequence_participant(&mut participants, &message.to);
-                register_box_membership(&mut boxes, &participants);
                 if message.activate_target {
                     open_sequence_activation(&mut open_activations, &message.to);
                 }
@@ -1131,7 +1133,16 @@ impl<'a> Parser<'a> {
         let mut elements = Vec::new();
         let mut relationships = Vec::new();
         let mut boundaries = Vec::new();
-        let mut open_boundaries: Vec<(String, String)> = Vec::new();
+        // Track the exact branch, not just its id: looking a nested id up
+        // among roots loses all children of a Deployment_Node.
+        let mut open_boundaries: Vec<usize> = Vec::new();
+        let mut boundary_ids = std::collections::HashSet::new();
+        fn current<'b>(roots: &'b mut [C4Boundary], path: &[usize]) -> Option<&'b mut C4Boundary> {
+            let (&first, rest) = path.split_first()?;
+            let mut node = &mut roots[first];
+            for &index in rest { node = &mut node.boundaries[index]; }
+            Some(node)
+        }
 
         for line in header {
             let statement = line.trim();
@@ -1157,7 +1168,7 @@ impl<'a> Parser<'a> {
                     return Err(ParseError::UnexpectedToken(format!("C4 boundary requires id and label: {}", statement)));
                 }
                 if elements.iter().any(|element: &C4Element| element.id == values[0])
-                    || boundaries.iter().any(|boundary: &C4Boundary| boundary.id == values[0])
+                    || !boundary_ids.insert(values[0].clone())
                 {
                     return Err(ParseError::UnexpectedToken(format!("Duplicate C4 boundary id: {}", values[0])));
                 }
@@ -1168,15 +1179,15 @@ impl<'a> Parser<'a> {
                     elements: Vec::new(),
                     boundaries: Vec::new(),
                 };
-                if let Some(parent) = open_boundaries.last() {
-                    let parent_id = parent.1.clone();
-                    if let Some(parent_boundary) = boundaries.iter_mut().find(|boundary| boundary.id == parent_id) {
-                        parent_boundary.boundaries.push(boundary);
-                    }
-                } else {
-                    boundaries.push(boundary);
+                if open_boundaries.len() >= 96 {
+                    return Err(ParseError::UnexpectedToken("C4 boundary nesting is too deep".to_string()));
                 }
-                open_boundaries.push((kind.to_string(), values[0].clone()));
+                let siblings = match current(&mut boundaries, &open_boundaries) {
+                    Some(parent) => &mut parent.boundaries,
+                    None => &mut boundaries,
+                };
+                open_boundaries.push(siblings.len());
+                siblings.push(boundary);
                 continue;
             }
 
@@ -1193,14 +1204,13 @@ impl<'a> Parser<'a> {
             if !matches!(kind, "Person" | "Person_Ext" | "System" | "System_Ext" | "Container" | "Container_Ext" | "SystemDb" | "SystemDb_Ext" | "ContainerDb" | "ContainerDb_Ext" | "Component" | "Component_Ext" | "ComponentDb" | "ComponentDb_Ext" | "Node" | "Node_L" | "Node_R") || !(2..=3).contains(&values.len()) || values[0].is_empty() || values[1].is_empty() {
                 return Err(ParseError::UnexpectedToken(format!("Unsupported C4 element: {}", statement)));
             }
-            if elements.iter().any(|element: &C4Element| element.id == values[0]) { return Err(ParseError::UnexpectedToken(format!("Duplicate C4 element id: {}", values[0]))); }
-            let container = open_boundaries.last().map(|(_, id)| id.clone());
-            if let (Some(top), Some(container_id)) = (open_boundaries.last(), &container) {
-                let parent_id = top.1.clone();
-                if let Some(parent_boundary) = boundaries.iter_mut().find(|boundary| boundary.id == parent_id) {
-                    parent_boundary.elements.push(values[0].clone());
-                }
+            if boundary_ids.contains(&values[0]) || elements.iter().any(|element: &C4Element| element.id == values[0]) {
+                return Err(ParseError::UnexpectedToken(format!("Duplicate C4 element id: {}", values[0])));
             }
+            let container = current(&mut boundaries, &open_boundaries).map(|parent| {
+                parent.elements.push(values[0].clone());
+                parent.id.clone()
+            });
             elements.push(C4Element { kind: kind.to_string(), id: values[0].clone(), label: Label::sanitize(&values[1]), description: values.get(2).map(|description| Label::sanitize(description)), container });
         }
         if elements.is_empty() { return Err(ParseError::EmptyInput); }
@@ -6471,14 +6481,12 @@ fn parse_sequence_box_start(statement: &str) -> Result<Option<SequenceBox>, Pars
     Ok(Some(SequenceBox { label, color, participants: Vec::new() }))
 }
 
-/// Record every declared participant in the most recent open box group.
-fn register_box_membership(boxes: &mut [SequenceBox], participants: &[SequenceParticipant]) {
-    let Some(box_group) = boxes.last_mut() else {
-        return;
-    };
-    for participant in participants {
-        if !box_group.participants.iter().any(|member| member == &participant.id) {
-            box_group.participants.push(participant.id.clone());
+/// Only explicit declarations inside this box belong to it. Messages
+/// outside the box must not expand it to all actors seen so far.
+fn register_box_member(boxes: &mut [SequenceBox], id: &str) {
+    if let Some(group) = boxes.last_mut() {
+        if !group.participants.iter().any(|member| member == id) {
+            group.participants.push(id.to_string());
         }
     }
 }

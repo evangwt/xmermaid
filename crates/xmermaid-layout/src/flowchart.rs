@@ -530,7 +530,7 @@ fn node_size(label_lines: &[String], shape: NodeShape, icon: Option<&Icon>, conf
         height /= 1.0 - CYLINDER_LID_RATIO;
     }
 
-    if shape == NodeShape::Circle {
+    if matches!(shape, NodeShape::Circle | NodeShape::DoubleCircle) {
         let diameter = width.max(height);
         width = diameter;
         height = diameter;
@@ -632,6 +632,16 @@ fn translate_layout(nodes: &mut [LayoutNode], edges: &mut [LayoutEdge], x_shift:
 /// Takes a `FlowchartAst` directly (not a `DiagramAst`) and a `LayoutConfig`,
 /// and returns a `LayoutResult` with positioned nodes and edges.
 pub fn layout(fc: &FlowchartAst, config: &LayoutConfig) -> LayoutResult {
+    layout_mode(fc, config, false)
+}
+
+/// Treeview and mindmap are ordered rooted forests. Reordering a parent's
+/// children by graph barycenter interleaves unrelated subtrees.
+pub(crate) fn layout_tree(fc: &FlowchartAst, config: &LayoutConfig) -> LayoutResult {
+    layout_mode(fc, config, true)
+}
+
+fn layout_mode(fc: &FlowchartAst, config: &LayoutConfig, ordered_tree: bool) -> LayoutResult {
     let h_spacing = config.h_spacing;
     let v_spacing = config.v_spacing;
     let padding = config.padding;
@@ -851,7 +861,7 @@ pub fn layout(fc: &FlowchartAst, config: &LayoutConfig) -> LayoutResult {
     let num_layers = layer_groups.len();
     const CROSSING_MIN_ITERATIONS: usize = 3;
 
-    for _iteration in 0..CROSSING_MIN_ITERATIONS {
+    for _iteration in 0..if ordered_tree { 0 } else { CROSSING_MIN_ITERATIONS } {
         // Forward pass: order layer k by barycenter of neighbors in layer k-1
         for k in 1..num_layers {
             let mut prev_position: std::collections::HashMap<usize, f64> =
@@ -990,6 +1000,39 @@ pub fn layout(fc: &FlowchartAst, config: &LayoutConfig) -> LayoutResult {
         }
 
         rank_cursor += rank_sizes[layer_idx] + if is_horizontal { h_spacing } else { v_spacing };
+    }
+
+    // Reserve disjoint vertical bands for sibling subtrees. Both passes
+    // are iterative, linear, and preserve input order even for deep trees.
+    if ordered_tree && is_horizontal {
+        let mut spans = vec![0.0; node_count];
+        for rank in layer_groups.iter().rev() {
+            for &i in rank {
+                let children = &clean_adj[i];
+                let sum = children.iter().map(|&j| spans[j]).sum::<f64>()
+                    + children.len().saturating_sub(1) as f64 * v_spacing;
+                spans[i] = sum.max(node_sizes[i].1);
+            }
+        }
+        let mut top = vec![0.0; node_count];
+        let mut root_cursor = padding;
+        for rank in &layer_groups {
+            for &i in rank {
+                if clean_rev_adj[i].is_empty() {
+                    top[i] = root_cursor;
+                    root_cursor += spans[i] + v_spacing;
+                }
+                centers[i].y = top[i] + spans[i] / 2.0;
+                let children = &clean_adj[i];
+                let sum = children.iter().map(|&j| spans[j]).sum::<f64>()
+                    + children.len().saturating_sub(1) as f64 * v_spacing;
+                let mut cursor = centers[i].y - sum / 2.0;
+                for &j in children {
+                    top[j] = cursor;
+                    cursor += spans[j] + v_spacing;
+                }
+            }
+        }
     }
 
     // ── BT/RL reversal ───────────────────────────────────────────────
@@ -1446,7 +1489,9 @@ fn layout_subgraph_boxes(
             max_x = max_x.max(child.bounds.x + child.bounds.width);
             max_y = max_y.max(child.bounds.y + child.bounds.height);
         }
-        if min_x.is_finite() {
+        // MAX and MIN are finite sentinels. An empty group has no frame:
+        // subtracting its sentinels produces -Infinity in exported SVG.
+        if min_x <= max_x && min_y <= max_y {
             let x = min_x - CONTAINER_PADDING;
             let y = min_y - TITLE_STRIP;
             // A glyph icon sits at the start of the title strip; the renderer

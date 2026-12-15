@@ -134,9 +134,10 @@ SVG renderer 的主题合同是 `RenderTheme`，当前内置兼容默认 `DEFAUL
 - 支持方向：TB/TD（从上到下）、BT（从下到上）、LR/RL（从左到右/从右到左）。
 - 子图当前保留在 AST / visual model 合同中；布局能力以现有 tests 和 release gate 为准，不承诺完整 Mermaid subgraph layout 语义。
 
-**当前不做：**
-- `sequenceDiagram` 使用专用 timeline layout：它输出 participant header、lifeline、message、activation、note 和嵌套 control-block geometry，而不是合成 relationship-flowchart nodes/edges。除 sequence / gantt / pie 外，不提供 class/state/mindmap/ZenUML 等专用 layout；这些 partial diagrams 仍以明确受限的关系图投影渲染。
-- 不提供 constraint solver、obstacle avoidance、port routing 或 parallel edge bundling。
+**专用布局和边界：**
+- `sequenceDiagram` 使用专用时间线，参与者分组与消息分开布局。`mindmap` 和 `treeview` 在分层布局基础上为子树分配独立区间，不代表完整的 Mermaid 语法支持。
+- 浏览器 SDK 的 SVG 渲染器在 Rust geometry v2 的基础上进行局部避障，按需分开平行边、自环和连线文字，并扩展绘制范围。最终 SVG 的可见范围应以它的 viewBox 为准，不应从原始 Rust 布局尺寸推导。
+- 局部绕行不是全局约束求解器，不承诺零交叉、全局最优、指定端口或边捆绑。
 - 不承诺 layout 性能 SLA 或增量布局。
 
 ### 技术选型

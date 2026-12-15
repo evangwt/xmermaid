@@ -1,9 +1,9 @@
 import { shortBlockPaths } from './block';
-import type { LayoutResult, LayoutNode, LayoutEdge, LayoutIcon, Point, BlockLayout } from '../types/layout';
+import type { Bounds, LayoutResult, LayoutNode, LayoutEdge, LayoutIcon, Point, BlockLayout } from '../types/layout';
 import type { ArrowStyle, RenderTheme } from '../types/theme';
+import { EdgeLanes, endpoints, paintedBounds, strokeWidth } from './lanes';
 import { DEFAULT_THEME } from '../types/theme';
 import {
-  computeArrowPlacement,
   computeEdgePath,
   computeArrowPoints,
   terminalAngleAtTargetBoundary,
@@ -167,7 +167,7 @@ export class SVGRenderer {
     this.theme = { ...DEFAULT_THEME, ...theme };
   }
 
-  render(layout: LayoutResult): SVGSVGElement {
+  render(layout: LayoutResult, diagramType?: string): SVGSVGElement {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('width', String(layout.dimensions.width));
     svg.setAttribute('height', String(layout.dimensions.height));
@@ -296,16 +296,35 @@ export class SVGRenderer {
       nodeMap.set(node.id, node);
     }
 
-    // Render edges first (behind nodes)
+    // Only reserve the title: members must connect through the border.
+    const titles = (layout.subgraph_boxes ?? []).filter(b => b.label).map(b => ({
+      x: b.bounds.x + 10, y: b.bounds.y + 4,
+      width: this.measureText(b.label, this.theme.fontSize) + (b.icon?.bounds.width ?? 0) + 10, height: 20,
+    }));
+    const lanes = new EdgeLanes(nodeMap, this.theme, titles, layout.edges.length, diagramType);
     for (const edge of layout.edges) {
-      const group = this.renderEdge(edge, nodeMap);
+      // Ordered subtrees occupy separate rows; use their facing ports,
+      // not a vertical tangent that cuts through another sibling.
+      let directed = edge;
+      if (diagramType === 'treeview' || diagramType === 'mindmap') {
+        const a = nodeMap.get(edge.from), b = nodeMap.get(edge.to);
+        if (a && b && a.center.x < b.center.x) {
+          const source = flowAxisBoundary(paintedBounds(a), 0, 'source');
+          const target = flowAxisBoundary(paintedBounds(b), 0, 'target');
+          directed = { ...edge, source_boundary: source, target_boundary: target,
+            final_tangent_angle: Math.atan2(target.y - source.y, target.x - source.x) };
+        }
+      }
+      const group = this.renderEdge(directed, nodeMap, lanes);
       svg.appendChild(group);
     }
+
+    lanes.fit(svg);
 
     // Render nodes on top (hidden nodes only exist for edge geometry)
     for (const node of layout.nodes) {
       if (node.hidden) continue;
-      const group = this.renderNode(node);
+      const group = this.renderNode(node, diagramType === 'gantt' && node.shape === 'Diamond');
       svg.appendChild(group);
     }
 
@@ -323,35 +342,51 @@ export class SVGRenderer {
       this.paintLabelLines(title, layout.pie_title!, { x: layout.dimensions.width / 2, y: 30 }, this.theme.fontSize + 4);
       svg.appendChild(title);
     }
-    const cx = layout.dimensions.width / 2;
+    const slices = layout.pie_slices ?? [];
+    const caption = (s: typeof slices[number]) => s.label + ': ' + s.value;
+    const legendWidth = layout.pie_show_data ? slices.reduce((max, s) => Math.max(max,
+      ...caption(s).split('\n').map(l => this.measureText(l, this.theme.fontSize - 1) + 48)), 154) : 0;
+    const legendX = Math.max(220, layout.dimensions.width - legendWidth);
+    const cx = legendX / 2;
     const cy = layout.dimensions.height / 2 + (hasTitle ? 22 : 0);
-    const legendX = layout.dimensions.width - 180;
+    const radius = Math.min(legendX, layout.dimensions.height) * .34;
+    const palette = ['#8b5cf6', '#38bdf8', '#f472b6', '#fbbf24', '#34d399', '#fb7185'];
     if (layout.pie_show_data) {
-      const palette = ['#8b5cf6', '#38bdf8', '#f472b6', '#fbbf24', '#34d399', '#fb7185'];
-      layout.pie_slices?.slice(0, 12).forEach((slice, index) => {
-        const y = 80 + index * 20;
-        const swatch = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      let top = hasTitle ? 58 : 28;
+      slices.forEach((slice, index) => {
+        const rows = caption(slice).split('\n').length;
+        const step = Math.max(22, (this.theme.fontSize - 1) * 1.2 * rows + 8);
+        const y = top + step / 2;
+        top += step;
+        const swatch = document.createElementNS(SVG_NS, 'rect');
         swatch.setAttribute('x', String(legendX));
-        swatch.setAttribute('y', String(y - 9));
+        swatch.setAttribute('y', String(y - 6));
         swatch.setAttribute('width', '12');
         swatch.setAttribute('height', '12');
         swatch.setAttribute('fill', palette[index % palette.length]);
         svg.appendChild(swatch);
-        const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        const label = document.createElementNS(SVG_NS, 'text');
         label.setAttribute('fill', this.theme.colors.nodeText);
         label.setAttribute('font-family', this.theme.fontFamily);
-        this.paintLabelLines(label, `${slice.label}: ${slice.value}`, { x: legendX + 20, y: y + 1 }, this.theme.fontSize - 1);
+        this.paintLabelLines(label, caption(slice), { x: legendX + 20, y }, this.theme.fontSize - 1, 'center');
         svg.appendChild(label);
       });
+      const height = Math.max(top + 12, layout.dimensions.height);
+      const width = legendX + legendWidth;
+      svg.setAttribute('height', String(height));
+      svg.setAttribute('width', String(width));
+      svg.setAttribute('viewBox', [0, 0, width, height].join(' '));
     }
-    const radius = Math.min(layout.dimensions.width, layout.dimensions.height) * .34;
-    const palette = ['#8b5cf6', '#38bdf8', '#f472b6', '#fbbf24', '#34d399', '#fb7185'];
     layout.pie_slices?.forEach((slice, index) => {
       const start = { x: cx + radius * Math.cos(slice.start_angle), y: cy + radius * Math.sin(slice.start_angle) };
       const end = { x: cx + radius * Math.cos(slice.end_angle), y: cy + radius * Math.sin(slice.end_angle) };
       const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       path.setAttribute('d', `M ${cx} ${cy} L ${start.x} ${start.y} A ${radius} ${radius} 0 ${slice.end_angle - slice.start_angle > Math.PI ? 1 : 0} 1 ${end.x} ${end.y} Z`);
       path.setAttribute('fill', palette[index % palette.length]); path.setAttribute('stroke', this.theme.colors.background); path.setAttribute('stroke-width', '2'); svg.appendChild(path);
+      const title = document.createElementNS(SVG_NS, 'title');
+      title.textContent = caption(slice);
+      path.appendChild(title);
+      if (layout.pie_show_data) return;
       const mid = (slice.start_angle + slice.end_angle) / 2; const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
       const textX = cx + (radius + 28) * Math.cos(mid);
       const textY = cy + (radius + 28) * Math.sin(mid);
@@ -410,7 +445,7 @@ export class SVGRenderer {
         const ratio = (value - chart.y_min) / valueRange;
         addText(raw, chart.plot.x + chart.plot.width * ratio, plotBottom + 22, 'middle');
       });
-      if (chart.x_title) addText(chart.x_title, chart.plot.x - 10, chart.plot.y - 6, 'end');
+      if (chart.x_title) addText(chart.x_title, chart.plot.x - 10, chart.plot.y - 15, 'end');
       if (chart.y_title) addText(chart.y_title, plotRight, plotBottom + 40, 'end');
     } else {
       addText(String(chart.y_max), chart.plot.x - 10, chart.plot.y + 4, 'end');
@@ -420,7 +455,7 @@ export class SVGRenderer {
         addText(label, chart.plot.x + categoryWidth * (index + .5), plotBottom + 22, 'middle');
       });
       if (chart.x_title) addText(chart.x_title, chart.plot.x, plotBottom + 40, 'start');
-      if (chart.y_title) addText(chart.y_title, chart.plot.x - 10, chart.plot.y - 6, 'end');
+      if (chart.y_title) addText(chart.y_title, chart.plot.x - 10, chart.plot.y - 15, 'end');
     }
 
     chart.series.forEach(series => {
@@ -600,7 +635,10 @@ export class SVGRenderer {
       description.textContent = point.label;
       circle.appendChild(description);
       group.appendChild(circle);
-      this.appendQuadrantText(group, point.label, point.center.x + 8, point.center.y - 8, 'start', this.theme.colors.nodeText, Math.max(10, this.theme.fontSize - 2), 'quadrant-point-label');
+      const overlapsHeader = cells.some(cell => cell.label && point.center.y - 8 >= cell.y + 8
+        && point.center.y - 8 <= cell.y + 36 && point.center.x >= cell.x
+        && point.center.x <= cell.x + this.measureText(cell.label, this.theme.fontSize) + 16);
+      this.appendQuadrantText(group, point.label, point.center.x + 8, point.center.y + (overlapsHeader ? 18 : -8), 'start', this.theme.colors.nodeText, Math.max(10, this.theme.fontSize - 2), 'quadrant-point-label');
     }
     svg.appendChild(group);
   }
@@ -625,7 +663,9 @@ export class SVGRenderer {
     // Every cell — leaf or composite — resolves edges by its own frame; nested
     // cells are looked up by id because a relationship may cross nesting levels.
     const nodeMap = new Map<string, LayoutNode>();
+    const containers = new Set<string>();
     const collectNodes = (blocks: BlockLayout[]): void => {
+      for (const block of blocks) if (block.children?.length && block.id) containers.add(block.id);
       for (const block of blocks) {
         if (block.id) {
           nodeMap.set(block.id, {
@@ -653,13 +693,17 @@ export class SVGRenderer {
     };
     drawContainers(diagram.blocks);
 
+    const leaves = new Map([...nodeMap].filter(([id]) => !containers.has(id)));
+    const lanes = new EdgeLanes(leaves, this.theme, [], layout.edges.length);
     const shortPaths = shortBlockPaths(diagram.blocks, layout.edges, nodeMap, this.theme);
+    for (const [index, path] of shortPaths) lanes.reserve(layout.edges[index], path);
     for (const [index, edge] of layout.edges.entries()) {
-      const rendered = this.renderEdge(edge, nodeMap, shortPaths.get(index));
+      const rendered = this.renderEdge(edge, nodeMap, lanes, shortPaths.get(index));
       rendered.classList.add('block-relationship');
       group.appendChild(rendered);
     }
 
+    lanes.fit(svg);
     const drawLeaves = (blocks: BlockLayout[]): void => {
       for (const block of blocks) {
         if (block.children?.length) {
@@ -921,7 +965,7 @@ export class SVGRenderer {
       title.setAttribute('fill', this.theme.colors.nodeText);
       title.setAttribute('font-family', this.theme.fontFamily);
       title.setAttribute('font-weight', '700');
-      this.paintLabelLines(title, chart.title, { x: chart.center.x, y: Math.max(28, chart.center.y - chart.radius - 48) }, this.theme.fontSize + 3);
+      this.paintLabelLines(title, chart.title, { x: chart.center.x, y: Math.max(28, chart.center.y - chart.radius - 68) }, this.theme.fontSize + 3);
       group.appendChild(title);
     }
     svg.appendChild(group);
@@ -994,7 +1038,26 @@ export class SVGRenderer {
       const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); circle.setAttribute('cx', String(set.center.x)); circle.setAttribute('cy', String(set.center.y)); circle.setAttribute('r', String(set.radius)); circle.setAttribute('fill', palette[index % palette.length]!); circle.setAttribute('fill-opacity', '.25'); circle.setAttribute('stroke', palette[index % palette.length]!); circle.setAttribute('stroke-width', '2'); setGroup.appendChild(circle);
       const label = document.createElementNS('http://www.w3.org/2000/svg', 'text'); label.classList.add('venn-set-label'); label.setAttribute('text-anchor', 'middle'); label.setAttribute('fill', this.theme.colors.nodeText); label.setAttribute('font-family', this.theme.fontFamily); label.setAttribute('font-weight', '700'); this.paintLabelLines(label, set.label, { x: set.center.x, y: set.center.y - set.radius * .58 }, this.theme.fontSize); setGroup.appendChild(label); group.appendChild(setGroup);
     });
-    chart.unions.forEach(union => { const label = document.createElementNS('http://www.w3.org/2000/svg', 'text'); label.classList.add('venn-union-label'); label.setAttribute('text-anchor', 'middle'); label.setAttribute('dominant-baseline', 'middle'); label.setAttribute('fill', this.theme.colors.nodeText); label.setAttribute('font-family', this.theme.fontFamily); label.setAttribute('font-weight', '700'); this.paintLabelLines(label, union.label, { x: union.position.x, y: union.position.y }, this.theme.fontSize + 1); group.appendChild(label); });
+    const occupied: Bounds[] = [];
+    for (const union of chart.unions) {
+      const label = document.createElementNS(SVG_NS, 'text');
+      label.classList.add('venn-union-label');
+      label.setAttribute('text-anchor', 'middle');
+      label.setAttribute('dominant-baseline', 'middle');
+      label.setAttribute('fill', this.theme.colors.nodeText);
+      label.setAttribute('font-family', this.theme.fontFamily);
+      label.setAttribute('font-weight', '700');
+      const size = this.theme.fontSize + 1;
+      const width = this.measureText(union.label, size) * 1.16;
+      const step = size + 8;
+      const x = union.position.x;
+      const free = (y: number) => !occupied.some(b =>
+        Math.abs(b.x - x) < (b.width + width) / 2 + 5 && Math.abs(b.y - y) < step);
+      const y = [0, -1, 1, -2, 2].map(n => union.position.y + n * step).find(free) ?? union.position.y;
+      occupied.push({ x, y, width, height: step });
+      this.paintLabelLines(label, union.label, { x, y }, size);
+      group.appendChild(label);
+    }
     if (chart.title) { const text = document.createElementNS('http://www.w3.org/2000/svg', 'text'); text.classList.add('venn-title'); text.setAttribute('text-anchor', 'middle'); text.setAttribute('fill', this.theme.colors.nodeText); text.setAttribute('font-family', this.theme.fontFamily); text.setAttribute('font-weight', '700'); this.paintLabelLines(text, chart.title, { x: layout.dimensions.width / 2, y: 58 }, this.theme.fontSize + 3); group.appendChild(text); }
     svg.appendChild(group);
   }
@@ -1049,7 +1112,13 @@ export class SVGRenderer {
       const end = { x: to.bounds.x + to.bounds.width / 2, y: to.bounds.y + to.bounds.height / 2 };
       const line = document.createElementNS('http://www.w3.org/2000/svg', 'path'); line.classList.add('cynefin-transition');
       line.setAttribute('d', `M ${start.x} ${start.y} L ${end.x} ${end.y}`); line.setAttribute('fill', 'none'); line.setAttribute('stroke', this.theme.colors.edgeStroke); line.setAttribute('stroke-opacity', '.68'); line.setAttribute('stroke-width', '1.5'); line.setAttribute('marker-end', 'url(#cynefin-arrow)'); group.appendChild(line);
-      if (transition.label) text(transition.label, (start.x + end.x) / 2, (start.y + end.y) / 2 - 6, 'cynefin-transition-label', Math.max(10, this.theme.fontSize - 3));
+      if (transition.label) {
+        // Both diagonals pass through the central domain: keep their labels
+        // on the source-side third, not on the central node.
+        const fraction = start.x !== end.x && start.y !== end.y ? .26 : .5;
+        text(transition.label, start.x + (end.x - start.x) * fraction, start.y + (end.y - start.y) * fraction - 6,
+          'cynefin-transition-label', Math.max(10, this.theme.fontSize - 3));
+      }
     }
 
     for (const domain of chart.domains) {
@@ -1058,7 +1127,7 @@ export class SVGRenderer {
       // pitch, multi-line items grow the pitch instead of overlapping the
       // next item (the confusion domain's old 24px pitch overlapped even
       // single-line items by 2px).
-      let itemCursorY = domain.bounds.y + (domain.id === 'confusion' ? 18 : 49);
+      let itemCursorY = domain.bounds.y + (domain.id === 'confusion' ? 40 : 49);
       for (const item of domain.items) {
         const itemGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g'); itemGroup.classList.add('cynefin-item');
         const itemLines = item.label.split('\n');
@@ -1388,7 +1457,11 @@ export class SVGRenderer {
       group.appendChild(noteGroup);
     }
 
+    let extraWidth = 0;
     for (const participant of sequence.participants) {
+      const headerEnd = participant.header.x + participant.header.width / 2
+        + this.measureText(participant.label, this.theme.fontSize) / 2 + 4;
+      extraWidth = Math.max(extraWidth, Math.ceil(headerEnd - layout.dimensions.width));
       const participantGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g'); participantGroup.classList.add('sequence-participant');
       const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
       rect.setAttribute('x', String(participant.header.x)); rect.setAttribute('y', String(participant.header.y)); rect.setAttribute('width', String(participant.header.width)); rect.setAttribute('height', String(participant.header.height));
@@ -1397,6 +1470,11 @@ export class SVGRenderer {
       participantGroup.appendChild(rect);
       this.appendSequenceText(participantGroup, participant.label, participant.header.x + participant.header.width / 2, participant.header.y + participant.header.height / 2 + 5, 'middle', 'sequence-participant-label', this.theme.fontSize);
       group.appendChild(participantGroup);
+    }
+    if (extraWidth) {
+      const width = layout.dimensions.width + extraWidth;
+      svg.setAttribute('width', String(width));
+      svg.setAttribute('viewBox', [0, 0, width, layout.dimensions.height].join(' '));
     }
     svg.appendChild(group);
   }
@@ -1429,7 +1507,7 @@ export class SVGRenderer {
     group.appendChild(text);
   }
 
-  private renderNode(node: LayoutNode): SVGGElement {
+  private renderNode(node: LayoutNode, milestone = false): SVGGElement {
     const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
     g.classList.add('node');
     g.setAttribute('id', `node-${node.id}`);
@@ -1441,9 +1519,8 @@ export class SVGRenderer {
     const shape = this.createNodeShape(node);
     shape.setAttribute('fill', isSafeColorValue(node.style?.fill) ? node.style.fill : this.theme.colors.nodeFill);
     shape.setAttribute('stroke', isSafeColorValue(node.style?.stroke) ? node.style.stroke : this.theme.colors.nodeStroke);
-    if (node.style?.stroke_width) shape.setAttribute('stroke-width', node.style.stroke_width);
+    shape.setAttribute('stroke-width', node.style?.stroke_width ?? '1.5');
     if (node.style?.stroke_dasharray) shape.setAttribute('stroke-dasharray', node.style.stroke_dasharray);
-    shape.setAttribute('stroke-width', '1.5');
     g.appendChild(shape);
 
     const labelLines = node.label_lines?.length ? node.label_lines : [node.label];
@@ -1463,7 +1540,8 @@ export class SVGRenderer {
       text.setAttribute('font-family', this.theme.fontFamily);
       // A layout icon sits above the caption, which is centered in the room
       // between the tile and the node edge.
-      const captionCenter = node.icon
+      if (milestone) text.setAttribute('text-anchor', 'start');
+      const captionCenter = milestone ? { x: node.bounds.x + node.bounds.width + 10, y: node.center.y } : node.icon
         ? {
           x: node.center.x,
           y: (node.icon.bounds.y + node.icon.bounds.height + node.bounds.y + node.bounds.height) / 2,
@@ -1777,7 +1855,7 @@ export class SVGRenderer {
     }
   }
 
-  private renderEdge(edge: LayoutEdge, nodeMap: Map<string, LayoutNode>, pathOverride?: EdgePathResult): SVGGElement {
+  private renderEdge(edge: LayoutEdge, nodeMap: Map<string, LayoutNode>, lanes: EdgeLanes, pathOverride?: EdgePathResult): SVGGElement {
     const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
     g.classList.add('edge');
 
@@ -1787,7 +1865,16 @@ export class SVGRenderer {
     if (!sourceNode || !targetNode) return g;
 
     const endMarkerStyle = edge.end_marker ? markerToArrowStyle(edge.end_marker) : null;
-    const edgeResult = pathOverride ?? this.resolveEdgePath(edge, sourceNode, targetNode, endMarkerStyle);
+    const fontSize = this.theme.fontSize - 2;
+    const labelLines = edge.label_lines?.length ? edge.label_lines : [edge.label ?? ''];
+    const labelSize = edge.label ? {
+      width: Math.max(...labelLines.map(line => this.measureText(line, fontSize))) + 8,
+      height: fontSize + (labelLines.length - 1) * fontSize * 1.2 + 6,
+    } : undefined;
+    const { path: edgeResult, label } = pathOverride ? { path: pathOverride, label: undefined }
+      : lanes.route(edge, this.resolveEdgePath(edge, sourceNode, targetNode, endMarkerStyle), labelSize);
+    g.setAttribute('data-from', edge.from);
+    g.setAttribute('data-to', edge.to);
 
     // Draw the edge path (ends at arrow base, not arrow tip)
     const edgeColor = isSafeColorValue(edge.stroke_color) ? edge.stroke_color : this.theme.colors.edgeStroke;
@@ -1795,24 +1882,12 @@ export class SVGRenderer {
     pathEl.setAttribute('d', edgeResult.path);
     pathEl.setAttribute('fill', 'none');
     pathEl.setAttribute('stroke', edgeColor);
-    if (edge.stroke_width) pathEl.setAttribute('stroke-width', edge.stroke_width);
+    pathEl.setAttribute('stroke-width', edge.stroke_width || String(strokeWidth(edge)));
+    pathEl.setAttribute('stroke-linejoin', 'round');
     if (edge.stroke_dasharray) pathEl.setAttribute('stroke-dasharray', edge.stroke_dasharray);
 
-    // Apply edge style (linkStyle overrides take precedence)
-    switch (edge.style) {
-      case 'dotted':
-        if (!edge.stroke_dasharray) pathEl.setAttribute('stroke-dasharray', '5,5');
-        if (!edge.stroke_width) pathEl.setAttribute('stroke-width', '1.5');
-        break;
-      case 'thick':
-        if (!edge.stroke_width) pathEl.setAttribute('stroke-width', '3');
-        break;
-      case 'invisible':
-        pathEl.setAttribute('stroke', 'none');
-        break;
-      default:
-        pathEl.setAttribute('stroke-width', '1.5');
-    }
+    if (edge.style === 'dotted' && !edge.stroke_dasharray) pathEl.setAttribute('stroke-dasharray', '5,5');
+    if (edge.style === 'invisible') pathEl.setAttribute('stroke', 'none');
     g.appendChild(pathEl);
 
     // Draw the endpoint decorations. An explicit end marker replaces the
@@ -1832,26 +1907,25 @@ export class SVGRenderer {
       }
     }
 
-    // Draw edge label if present
-    if (edge.label) {
-      const labelPos = edge.label_anchor ?? edge.label_position ?? this.computeLabelPosition(edgeResult);
-      const fontSize = this.theme.fontSize - 2;
-      const labelLines = edge.label_lines?.length ? edge.label_lines : [edge.label];
+    if (edge.stroke_color && isSafeColorValue(edge.stroke_color)) {
+      for (const marker of Array.from(g.children).slice(1)) {
+        marker.setAttribute('stroke', edgeColor);
+        if (marker.getAttribute('fill') === this.theme.colors.arrowFill) marker.setAttribute('fill', edgeColor);
+      }
+    }
+
+    if (edge.label && labelSize) {
+      const labelPos = label ?? edge.label_anchor ?? edge.label_position ?? this.computeLabelPosition(edgeResult);
       const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
       text.setAttribute('text-anchor', 'middle');
       text.setAttribute('fill', this.theme.colors.edgeLabel);
       text.setAttribute('font-family', this.theme.fontFamily);
 
-      // Background for readability — measure actual text width
-      const textWidth = Math.max(...labelLines.map(line => this.measureText(line, fontSize)));
-      const textHeight = fontSize + (labelLines.length - 1) * fontSize * 1.2;
-      const padX = 4;
-      const padY = 3;
-      const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-      bg.setAttribute('x', String(labelPos.x - textWidth / 2 - padX));
-      bg.setAttribute('y', String(labelPos.y - textHeight / 2 - padY));
-      bg.setAttribute('width', String(textWidth + padX * 2));
-      bg.setAttribute('height', String(textHeight + padY * 2));
+      const bg = document.createElementNS(SVG_NS, 'rect');
+      bg.setAttribute('x', String(labelPos.x - labelSize.width / 2));
+      bg.setAttribute('y', String(labelPos.y - labelSize.height / 2));
+      bg.setAttribute('width', String(labelSize.width));
+      bg.setAttribute('height', String(labelSize.height));
       bg.setAttribute('fill', this.theme.colors.background);
       bg.setAttribute('rx', '2');
       g.appendChild(bg);
@@ -1886,7 +1960,7 @@ export class SVGRenderer {
       sourceNode.shape,
       targetNode.shape,
       arrowStyle,
-      this.edgeStrokeWidth(edge),
+      strokeWidth(edge),
     );
   }
 
@@ -1906,15 +1980,15 @@ export class SVGRenderer {
       return undefined;
     }
 
-    const directFlowEdge = edge.geometry_version === 2 && edge.waypoints.length === 2;
+    const directFlowEdge = edge.geometry_version === 2 && edge.waypoints.length === 2 && this.theme.curveStyle !== 'straight';
     const arrowAngle = directFlowEdge || this.theme.curveStyle === 'step'
       ? terminalAngleAtTargetBoundary(edge.target_boundary, targetNode.bounds, edge.final_tangent_angle)
       : edge.final_tangent_angle;
     let sourceBoundary = directFlowEdge
-      ? flowAxisBoundary(sourceNode.bounds, arrowAngle, 'source')
+      ? flowAxisBoundary(paintedBounds(sourceNode), arrowAngle, 'source')
       : edge.source_boundary;
     let targetBoundary = directFlowEdge
-      ? flowAxisBoundary(targetNode.bounds, arrowAngle, 'target')
+      ? flowAxisBoundary(paintedBounds(targetNode), arrowAngle, 'target')
       : edge.target_boundary;
     // A direct edge leaves its source along the arrow's axis; any other
     // leaves towards the next waypoint. A start marker is oriented by it.
@@ -1924,38 +1998,10 @@ export class SVGRenderer {
       : Math.atan2(next.y - sourceBoundary.y, next.x - sourceBoundary.x);
     if (edge.source_group) sourceBoundary = groupBorderExit(sourceNode, sourceBoundary);
     if (edge.target_group) targetBoundary = groupBorderExit(targetNode, targetBoundary);
-    // A start marker touches its node with its tip and the line begins at
-    // its base, the way the arrowhead does at the other end. A crow's foot
-    // has no tip: it is anchored on the node itself.
-    const pointing = edge.start_marker !== undefined && !edge.start_marker.startsWith('crow_');
-    const half = this.theme.arrowSize / 2;
-    const startAnchor = pointing ? moveAlong(sourceBoundary, startAngle, this.theme.edgeGap + half) : sourceBoundary;
-    const pathSource = pointing
-      ? moveAlong(startAnchor, startAngle, Math.max(0, half * Math.cos(Math.PI / 6) - this.edgeStrokeWidth(edge) / 2))
-      : sourceBoundary;
-    const placement = this.edgeHasArrow(edge)
-      ? computeArrowPlacement(
-        targetBoundary,
-        arrowAngle,
-        this.theme.arrowSize,
-        this.theme.edgeGap,
-        this.theme.arrowStyle,
-        this.edgeStrokeWidth(edge),
-      )
-      : {
-        arrowTip: targetBoundary,
-        arrowAnchor: targetBoundary,
-        pathEnd: targetBoundary,
-      };
-
+    const ends = endpoints(edge, this.theme, sourceBoundary, targetBoundary, startAngle, arrowAngle);
     return {
-      path: this.buildExplicitPath(edge, pathSource, placement.pathEnd, arrowAngle, directFlowEdge),
-      arrowTip: placement.arrowTip,
-      arrowAnchor: placement.arrowAnchor,
-      arrowAngle,
-      pathEnd: placement.pathEnd,
-      pathStart: startAnchor,
-      startAngle,
+      ...ends,
+      path: this.buildExplicitPath(edge, ends.shaftStart, ends.pathEnd, arrowAngle, directFlowEdge),
     };
   }
 
@@ -2170,10 +2216,6 @@ export class SVGRenderer {
     return edge.style === 'arrow';
   }
 
-  private edgeStrokeWidth(edge: LayoutEdge): number {
-    return edge.style === 'thick' ? 3 : 1.5;
-  }
-
   /**
    * Draw an edge endpoint decoration: filled/hollow arrowheads, circles,
    * crosses, and diamonds, at either end of the path.
@@ -2350,8 +2392,8 @@ export class SVGRenderer {
     text.setAttribute('y', String(anchor.y));
     text.setAttribute('font-size', String(fontSize));
     const lines = label.split('\n');
+    if (vertical === 'center') text.setAttribute('dominant-baseline', 'central');
     if (lines.length <= 1) {
-      if (vertical === 'center') text.setAttribute('dominant-baseline', 'central');
       text.textContent = lines[0] ?? '';
       return;
     }
