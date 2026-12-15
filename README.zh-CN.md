@@ -161,7 +161,7 @@ await renderer.renderToSVGElement(source, { theme });
 | `user-journey`、`gantt`、`pie` | 当前完全支持 |
 | Kanban `@{ }` 元数据 | `ticket` 上卡片，`assigned`/`priority` 作副文本，未知键警告后忽略 |
 | `sequenceDiagram`、`classDiagram`、`stateDiagram`、`erDiagram` | 部分支持 —— 各族核心语法深度覆盖 |
-| `mindmap`、`timeline`、`gitgraph`、`requirementDiagram`、`quadrantChart`、`zenuml`、`sankey`、`xychart-beta`、`block-beta`、`packet`、`venn-beta`、`kanban`、`architecture-beta`、`C4*`、`radar-beta`、`treemap`、`swimlane`、`ishikawa`、`event-modeling`、`wardley`、`cynefin`、`treeview` | 部分支持 —— 核心结构原生渲染；高级样式暂不支持 |
+| `mindmap`、`timeline`、`gitgraph`、`requirementDiagram`、`quadrantChart`、`zenuml`、`sankey`、`xychart-beta`、`block` / `block-beta`、`packet`、`venn-beta`、`kanban`、`architecture-beta`、`C4*`、`radar-beta`、`treemap`、`swimlane`、`ishikawa`、`event-modeling`、`wardley`、`cynefin`、`treeview` | 部分支持 —— 核心结构原生渲染；高级样式暂不支持 |
 
 所有图表族接受 `accTitle` / `accDescr` 可访问性指令与 `---` frontmatter。`planned` 的图表族在 WASM 渲染前被拒绝 —— 绝不半渲染。
 
@@ -185,7 +185,7 @@ await renderer.renderToSVGElement(source, { theme });
 
 **甘特 · 饼图 · 旅程：** 完全支持 —— 日期、时长、里程碑、工作日 `excludes`；扇区、标题、`showData`；任务、评分、分区。
 
-**区块图：** `block-beta` —— 一个源行即一个网格行，单元可带跨度与 `space`，宽度由 `columns N` 或 `columns auto` 指定（缺省取最宽行）。具名或匿名复合块（`block:id["Label"][:span] ... end`）自带嵌套的列、行与跨度，可跨行书写，也可行内写在一行（`block:g A B end`、`A block:g B end C`）；关系（`--`、`-->`）可指向任意嵌套层级的单元。Mermaid 本身忽略换行、仅在 `columns` 处换行；本子集不这样做。
+**区块图：** `block` 按 `columns N` 排列单元、`space` 与复合块，源文件换行不强制换行。跨度在当前行放不下时整体移至下一行，超过 N 则拒绝；不指定 N 时水平延展。`block-beta` 保留原有的逐行布局。具名或匿名复合块可单独指定列数；连接（`--`、`-->`）可指向嵌套单元。相邻且轴向对齐的同级单元之间的两条普通箭头分道显示。暂不支持特殊形状、边标签与类样式。
 
 **架构图：** `architecture-beta` —— 服务可带可选图标（`cloud`、`database`、`disk`、`internet`、`server` 绘制字形，其他名称显示 `?`）、可选图标文本与可选标题；分组渲染为带框盒子，标题栏可带图标，并通过 `in <父分组>` 嵌套；连接点（含 `junction j in <分组>`）；关系 `--`、`-->`、`<--`、`<-->` 可带 `-[标题]` 标签，`{group}` 端点接到所在分组的边框；`title`、`accTitle`、`accDescr` 作为元数据保留。端口字母（`T|B|L|R`）会被解析，但连线接在布局路由到的位置；`align row|column` 提示会被解析并记录但不强制，并以非阻断 warning 说明。
 

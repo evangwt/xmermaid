@@ -153,7 +153,7 @@ The Mermaid 11.16.0 catalog (30 documented families), as partial Mermaid support
 | `user-journey`, `gantt`, `pie` | Fully supported today |
 | Kanban `@{ }` metadata | `ticket` on the card, `assigned`/`priority` as a subtitle, unknown keys ignored with a warning |
 | `sequenceDiagram`, `classDiagram`, `stateDiagram`, `erDiagram` | Partial — deep coverage of each core grammar |
-| `mindmap`, `timeline`, `gitgraph`, `requirementDiagram`, `quadrantChart`, `zenuml`, `sankey`, `xychart-beta`, `block-beta`, `packet`, `venn-beta`, `kanban`, `architecture-beta`, `C4*`, `radar-beta`, `treemap`, `swimlane`, `ishikawa`, `event-modeling`, `wardley`, `cynefin`, `treeview` | Partial — core structure renders; advanced styling does not |
+| `mindmap`, `timeline`, `gitgraph`, `requirementDiagram`, `quadrantChart`, `zenuml`, `sankey`, `xychart-beta`, `block` / `block-beta`, `packet`, `venn-beta`, `kanban`, `architecture-beta`, `C4*`, `radar-beta`, `treemap`, `swimlane`, `ishikawa`, `event-modeling`, `wardley`, `cynefin`, `treeview` | Partial — core structure renders; advanced styling does not |
 
 Every family accepts `accTitle` / `accDescr` accessibility directives and `---` frontmatter. Planned families are rejected before WASM renders — never half-rendered.
 
@@ -177,7 +177,7 @@ Every family accepts `accTitle` / `accDescr` accessibility directives and `---` 
 
 **Gantt · pie · journey:** fully supported — dates, durations, milestones, working-day `excludes`; slices, titles, `showData`; tasks, scores, sections.
 
-**Block grids:** `block-beta` — one source line is one grid row of cells with an optional span and `space`, sized by `columns N` or `columns auto` (the widest row otherwise). Named or anonymous composite blocks (`block:id["Label"][:span] ... end`) own their nested columns, rows, and spans and may be written across lines or inline on one (`block:g A B end`, `A block:g B end C`); relationships (`--`, `-->`) may target cells at any nesting depth. Mermaid itself ignores newlines and wraps rows only at `columns`; this subset does not.
+**Block grids:** In `block`, source newlines do not force a new row. Cells, `space` and composites flow into `columns N`, wrapping before a span would overrun the row. A span wider than N is invalid. Without N the grid grows horizontally. Existing `block-beta` documents keep one row per source line. Named and anonymous composites may have their own columns; links (`--`, `-->`) may target nested IDs. Two plain arrows between adjacent, aligned sibling cells get separate lanes. Shape variants, link labels and class styling remain outside this subset.
 
 **Architecture:** `architecture-beta` — services with an optional icon (`cloud`, `database`, `disk`, `internet`, `server` draw their glyph; other names show `?`), optional icon text, and optional title; groups as labeled boxes with an optional title icon, nested through `in <parent>`; junctions (including `junction j in <group>`); relationships `--`, `-->`, `<--`, `<-->` with an optional `-[title]` label and `{group}` ends that attach to the enclosing group's border; `title`, `accTitle`, and `accDescr` kept as metadata. The port letters (`T|B|L|R`) are parsed, but lines attach where the layout routes them; `align row|column` hints are parsed and recorded without being enforced and reported as a non-blocking warning.
 

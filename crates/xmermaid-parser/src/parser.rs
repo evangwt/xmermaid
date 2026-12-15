@@ -1671,7 +1671,8 @@ impl<'a> Parser<'a> {
 
     fn parse_block(&self) -> Result<DiagramAst, ParseError> {
         let mut lines = self.input.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with("%%"));
-        if !matches!(lines.next(), Some("block") | Some("block-beta")) {
+        let header = lines.next();
+        if !matches!(header, Some("block") | Some("block-beta")) {
             return Err(ParseError::UnexpectedToken("Block diagrams must start with block or block-beta.".to_string()));
         }
         // A grid is read word by word. A composite consumes the words up to
@@ -1682,7 +1683,7 @@ impl<'a> Parser<'a> {
             .collect::<Result<Vec<_>, _>>()?;
         let mut position = BlockPosition { line: 0, word: 0 };
         let mut relationships = Vec::new();
-        let grid = parse_block_grid(&words, &mut position, &mut relationships, false)?;
+        let grid = parse_block_grid(&words, &mut position, &mut relationships, false, header == Some("block"))?;
         if grid.blocks.is_empty() {
             return Err(ParseError::EmptyInput);
         }
@@ -5311,7 +5312,10 @@ fn parse_swimlane_edge(value: &str) -> Result<Edge, ParseError> {
 }
 
 fn parse_block_cell(value: &str) -> Result<(String, Label, usize, bool), ParseError> {
-    let (token, span) = if let Some((token, span)) = value.rsplit_once(':') {
+    // A colon inside a quoted caption is text, not a width suffix.
+    let (token, span) = if value.ends_with("\"]") {
+        (value, 1)
+    } else if let Some((token, span)) = value.rsplit_once(':') {
         let span = span.parse::<usize>().ok().filter(|span| *span > 0)
             .ok_or_else(|| ParseError::UnexpectedToken(format!("Block spans must be positive integers: {}", value)))?;
         (token, span)
@@ -5366,10 +5370,33 @@ struct BlockPosition {
     word: usize,
 }
 
+/// Place a leaf, spacer or composite without splitting a span or overflowing.
+fn place_block_span(
+    columns: Option<usize>,
+    flow: bool,
+    span: usize,
+    row: &mut usize,
+    column: &mut usize,
+) -> Result<(), ParseError> {
+    if let Some(width) = columns {
+        if span > width {
+            return Err(ParseError::UnexpectedToken(format!("Block row exceeds {} columns.", width)));
+        }
+        if flow && *column > width - span {
+            *row += 1;
+            *column = 0;
+        }
+    }
+    if column.checked_add(span).is_none() {
+        return Err(ParseError::UnexpectedToken("Block row is too wide.".to_string()));
+    }
+    Ok(())
+}
+
 /// Parse one block grid: the root document, or a composite's nested document.
 ///
-/// A grid is read word by word, and a source line is one row of the grid being
-/// read (the subset's row model; Mermaid itself only wraps at `columns`). A
+/// A canonical grid flows across lines and wraps at its declared width.
+/// Keep the older line-based contract for existing block-beta documents. A
 /// composite may open and close anywhere on a line: it takes the words up to
 /// its matching `end` as its own document, occupies one slot in the row where
 /// it opened, and whatever follows its `end` on the closing line continues
@@ -5380,6 +5407,7 @@ fn parse_block_grid(
     position: &mut BlockPosition,
     relationships: &mut Vec<BlockRelationship>,
     nested: bool,
+    flow: bool,
 ) -> Result<ParsedBlockGrid, ParseError> {
     let mut declared_columns: Option<usize> = None;
     let mut blocks: Vec<Block> = Vec::new();
@@ -5404,7 +5432,7 @@ fn parse_block_grid(
             // or a lone `end`) leaves the row open for the next one.
             position.line += 1;
             position.word = 0;
-            if column > 0 {
+            if !flow && column > 0 {
                 row += 1;
                 column = 0;
             }
@@ -5439,13 +5467,14 @@ fn parse_block_grid(
         if word == "block" || word.starts_with("block:") {
             let header = parse_block_composite(word)?;
             position.word += 1;
-            let inner = parse_block_grid(words, position, relationships, true)?;
+            let inner = parse_block_grid(words, position, relationships, true, flow)?;
             if inner.blocks.is_empty() {
                 return Err(ParseError::UnexpectedToken(format!(
                     "Nested blocks must contain at least one block: {}",
                     word
                 )));
             }
+            place_block_span(declared_columns, flow, header.span, &mut row, &mut column)?;
             blocks.push(Block {
                 id: header.id,
                 label: header.label,
@@ -5477,6 +5506,7 @@ fn parse_block_grid(
             continue;
         }
         let (id, label, span, is_space) = parse_block_cell(word)?;
+        place_block_span(declared_columns, flow, span, &mut row, &mut column)?;
         if !is_space {
             blocks.push(Block {
                 id,
@@ -5513,8 +5543,9 @@ fn parse_block_grid(
 /// and a label keeping its spaces — or one, `a-->b`. The word before an arrow
 /// is its left end. What follows is separate: a cell, or `end`.
 fn block_relationship_end(line: &[String], word: usize) -> Option<usize> {
-    let arrow_follows = line.get(word + 1).is_some_and(|next| next.contains("--"));
-    if !line[word].contains("--") && !arrow_follows {
+    let has_link = |token: &String| token.split('[').next().unwrap_or_default().contains("--");
+    let arrow_follows = line.get(word + 1).is_some_and(has_link);
+    if !has_link(&line[word]) && !arrow_follows {
         return None;
     }
     Some(if arrow_follows { (word + 3).min(line.len()) } else { word + 1 })

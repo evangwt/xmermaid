@@ -306,3 +306,40 @@ fn rejects_inline_forms_that_break_the_grid() {
         assert!(parse(source).is_err(), "expected a parse error for {source}");
     }
 }
+
+#[test]
+fn canonical_block_flows_by_width_not_source_lines() {
+    let grid = block("block\ncolumns 3\na b:2 c:2\nd e f\ng");
+    assert_eq!(grid.columns, 3);
+    let positions: Vec<_> = grid.blocks.iter().map(|b| (b.row, b.column, b.span)).collect();
+    assert_eq!(positions, vec![(0,0,1),(0,1,2),(1,0,2),(1,2,1),(2,0,1),(2,1,1),(2,2,1)]);
+    let auto = block("block\nA\nB\nspace:2\nC");
+    assert_eq!(auto.columns, 5);
+    assert_eq!((auto.blocks[2].row, auto.blocks[2].column), (0,4));
+    assert!(parse("block\ncolumns 2\nA:3").is_err());
+    assert!(parse("block\ncolumns 2\nA space:3 B").is_err());
+    assert!(parse("block-beta\ncolumns 2\nA B C").is_err());
+    assert_eq!(block("block-beta\nA\nB").blocks[1].row, 1);
+}
+
+#[test]
+fn canonical_block_wraps_each_composite_in_its_own_grid() {
+    let outer = block("block\ncolumns 3\nA:3\nblock:top:2\ncolumns 2\nB C D E\nend\nF\nG:3");
+    let group = &outer.blocks[1];
+    assert_eq!((group.row, group.column, group.span), (1,0,2));
+    assert_eq!((group.children[3].row, group.children[3].column), (1,1));
+    assert_eq!((outer.blocks[2].row, outer.blocks[2].column), (1,2));
+    assert_eq!((outer.blocks[3].row, outer.blocks[3].column), (2,0));
+    assert!(parse("block\ncolumns 1\nblock:tooWide:2 H end").is_err());
+}
+
+#[test]
+fn block_caption_punctuation_is_not_a_span_or_relationship() {
+    let grid = block("block\nA[\"A: I am a wide one\"] B[\"B: wait -- retry\"]:2\nA --> B");
+    assert_eq!(grid.blocks[0].label.as_str(), "A: I am a wide one");
+    assert_eq!(grid.blocks[1].label.as_str(), "B: wait -- retry");
+    assert_eq!(grid.blocks[1].span, 2);
+    assert_eq!(grid.relationships.len(), 1);
+    assert!(parse("block\nA[\"A: label\"]:0").is_err());
+    assert!(parse("block\nA[\"A: label\"]:-2").is_err());
+}

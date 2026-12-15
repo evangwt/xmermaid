@@ -153,3 +153,40 @@ describe('Block inline composites through the real WASM', () => {
     }
   });
 });
+
+describe('canonical block header', () => {
+  it.each([
+    'A B C',
+    'columns 2\nA B\nA --> B',
+    'columns 3\nA space B\nA-->B',
+    'columns 3\nA["A label"] B:2\nC:2 D',
+    'columns 1\nblock\n  A B\nend\nC',
+    'columns 1\nblock:g A B end\nC',
+  ])('uses the same grid as block-beta: %s', async body => {
+    const canonical = 'block\n' + body;
+    const beta = 'block-beta\n' + body;
+    expect(detectUnsupportedFeatures(canonical)).toEqual([]);
+    const renderer = new XMermaid({ container: document.createElement('div') });
+    const render = (s: string) => renderer.renderToSVGString(s, { theme: LIGHT_THEME });
+    expect(await render(canonical)).toBe(await render(beta));
+  });
+
+  it('flows cells into declared columns and preserves the legacy newline contract', async () => {
+    const canonical = await boxes('block\ncolumns 2\nA\nB C');
+    expect(canonical.get('A')!.y).toBe(canonical.get('B')!.y);
+    expect(canonical.get('A')!.x).toBe(canonical.get('C')!.x);
+    expect(canonical.get('C')!.y).toBeGreaterThan(canonical.get('B')!.y);
+    const legacy = await boxes('block-beta\ncolumns 2\nA\nB C');
+    expect(legacy.get('A')!.y).toBeLessThan(legacy.get('B')!.y);
+    expect(legacy.get('B')!.y).toBe(legacy.get('C')!.y);
+  });
+
+  it('consumes only a single header, not nested block statements or repeated beta headers', () => {
+    const blocked = (s: string) => detectUnsupportedFeatures(s).some(d => d.severity === 'error');
+    expect(blocked('%% note\n\n  block\n A B')).toBe(false);
+    expect(blocked('block\n  block\n    A')).toBe(true);
+    expect(blocked('block\n  A\nend')).toBe(true);
+    expect(blocked('block-beta\n  block-beta\n  A')).toBe(true);
+    expect(blocked('block\n  A\n  style A fill:#123')).toBe(true);
+  });
+});
