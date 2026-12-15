@@ -131,7 +131,7 @@ document.body.appendChild(result.svg); // { diagramType, diagnostics, dimensions
 const svgText = await renderer.renderToSVGString(source);
 ```
 
-`XMermaid.run()` 扫描页面渲染所有 `.mermaid` 元素，并把结构化错误数据写入失败的元素。
+`XMermaid.run()` 扫描页面渲染所有 `.mermaid` 元素，并把结构化错误数据写入失败的元素。`dimensions` 从渲染出的 SVG 的 width/height 读回：viewBox 是最终可见范围的准绳，包括渲染器为边标签与自环扩出的区域。
 
 ## 图表主题
 
@@ -184,6 +184,8 @@ await renderer.renderToSVGElement(source, { theme });
 - `erDiagram` —— 完整鸦脚基数语法，属性块带 PK/FK/UK 标记
 
 **甘特 · 饼图 · 旅程：** 完全支持 —— 日期、时长、里程碑、工作日 `excludes`；扇区、标题、`showData`；任务、评分、分区。
+
+**树状图 · 思维导图：** 同级子树保持源文件顺序，每棵子树各占一个分区。
 
 **区块图：** `block` 按 `columns N` 排列单元、`space` 与复合块，源文件换行不强制换行。跨度在当前行放不下时整体移至下一行，超过 N 则拒绝；不指定 N 时水平延展。`block-beta` 保留原有的逐行布局。具名或匿名复合块可单独指定列数；连接（`--`、`-->`）可指向嵌套单元。相邻且轴向对齐的同级单元之间的两条普通箭头分道显示。标准区块图支持带引号标签的圆角矩形、胶囊、子程序、圆柱、圆、双圆、菱形及六边形，暂不支持其他特殊形状、边标签与类样式。
 

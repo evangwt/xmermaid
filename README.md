@@ -123,7 +123,7 @@ document.body.appendChild(result.svg); // { diagramType, diagnostics, dimensions
 const svgText = await renderer.renderToSVGString(source);
 ```
 
-`XMermaid.run()` scans a page and renders every `.mermaid` element, writing structured error data into the ones that fail.
+`XMermaid.run()` scans a page and renders every `.mermaid` element, writing structured error data into the ones that fail. `dimensions` is read from the rendered SVG's width and height: the viewBox is the authoritative visible area and includes the room the renderer adds for edge labels and loops.
 
 ## Themes
 
@@ -176,6 +176,8 @@ Every family accepts `accTitle` / `accDescr` accessibility directives and `---` 
 - `erDiagram` — full crow's-foot cardinality grammar, attribute blocks with PK/FK/UK keys
 
 **Gantt · pie · journey:** fully supported — dates, durations, milestones, working-day `excludes`; slices, titles, `showData`; tasks, scores, sections.
+
+**Treeview · mindmap:** sibling subtrees keep the source order and each subtree occupies its own band.
 
 **Block grids:** In `block`, source newlines do not force a new row. Cells, `space` and composites flow into `columns N`, wrapping before a span would overrun the row. A span wider than N is invalid. Without N the grid grows horizontally. Existing `block-beta` documents keep one row per source line. Named and anonymous composites may have their own columns; links (`--`, `-->`) may target nested IDs. Two plain arrows between adjacent, aligned sibling cells get separate lanes. Canonical grids also accept quoted rounded, stadium, subroutine, cylinder, circle, double circle, diamond and hexagon cells. Other shapes, link labels and class styling remain outside this subset.
 
