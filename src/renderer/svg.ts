@@ -1,3 +1,4 @@
+import { shortBlockPaths } from './block';
 import type { LayoutResult, LayoutNode, LayoutEdge, LayoutIcon, Point, BlockLayout } from '../types/layout';
 import type { ArrowStyle, RenderTheme } from '../types/theme';
 import { DEFAULT_THEME } from '../types/theme';
@@ -652,8 +653,9 @@ export class SVGRenderer {
     };
     drawContainers(diagram.blocks);
 
-    for (const edge of layout.edges) {
-      const rendered = this.renderEdge(edge, nodeMap);
+    const shortPaths = shortBlockPaths(diagram.blocks, layout.edges, nodeMap, this.theme);
+    for (const [index, edge] of layout.edges.entries()) {
+      const rendered = this.renderEdge(edge, nodeMap, shortPaths.get(index));
       rendered.classList.add('block-relationship');
       group.appendChild(rendered);
     }
@@ -1771,7 +1773,7 @@ export class SVGRenderer {
     }
   }
 
-  private renderEdge(edge: LayoutEdge, nodeMap: Map<string, LayoutNode>): SVGGElement {
+  private renderEdge(edge: LayoutEdge, nodeMap: Map<string, LayoutNode>, pathOverride?: EdgePathResult): SVGGElement {
     const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
     g.classList.add('edge');
 
@@ -1781,7 +1783,7 @@ export class SVGRenderer {
     if (!sourceNode || !targetNode) return g;
 
     const endMarkerStyle = edge.end_marker ? markerToArrowStyle(edge.end_marker) : null;
-    const edgeResult = this.resolveEdgePath(edge, sourceNode, targetNode, endMarkerStyle);
+    const edgeResult = pathOverride ?? this.resolveEdgePath(edge, sourceNode, targetNode, endMarkerStyle);
 
     // Draw the edge path (ends at arrow base, not arrow tip)
     const edgeColor = isSafeColorValue(edge.stroke_color) ? edge.stroke_color : this.theme.colors.edgeStroke;
