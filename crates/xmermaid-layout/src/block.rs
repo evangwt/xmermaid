@@ -1,6 +1,7 @@
 use crate::types::{BlockDiagramLayout, BlockLayout, Bounds, Dimensions, EdgeStyle, LayoutConfig, LayoutEdge, LayoutResult};
 use std::collections::HashMap;
-use xmermaid_parser::ast::{Block, BlockAst};
+use xmermaid_parser::ast::{Block, BlockAst, NodeShape};
+use crate::flowchart::{label_size, map_shape};
 
 const CELL_WIDTH: f64 = 132.0;
 const CELL_HEIGHT: f64 = 72.0;
@@ -112,11 +113,30 @@ fn container_header_height(block: &Block) -> f64 {
     CONTAINER_HEADER_PAD + block.label.lines().count().max(1) as f64 * CONTAINER_HEADER_LINE
 }
 
+/// Preserve historical plain-grid sizing. A shaped leaf additionally reserves
+/// the caption's safe area inside its curved corners, inset rules or rings.
+fn shape_size(block: &Block) -> (f64, f64) {
+    let Some(shape) = &block.shape else { return (0.0, 0.0) };
+    let lines: Vec<_> = block.label.lines().map(str::to_owned).collect();
+    let (w, h) = label_size(&lines, 18.0, 21.0, 32.0, 22.0);
+    match shape {
+        NodeShape::Circle | NodeShape::DoubleCircle => {
+            let diameter = w.hypot(h) + if *shape == NodeShape::DoubleCircle { 16.0 } else { 0.0 };
+            (diameter, diameter)
+        }
+        NodeShape::Diamond => (w * 1.5, h * 2.0),
+        NodeShape::Hexagon | NodeShape::Subroutine => (w * 1.3, h),
+        NodeShape::Cylinder => (w, h / 0.64),
+        NodeShape::Stadium => (w + h / 2.0, h),
+        _ => (w, h),
+    }
+}
+
 /// Measured (minimum) height of a single cell. Composite height is recursive:
 /// header + padding + the nested grid's rows.
 fn measured_block_height(block: &Block) -> f64 {
     if block.children.is_empty() {
-        return CELL_HEIGHT;
+        return CELL_HEIGHT.max(shape_size(block).1);
     }
     let content = total_grid_height(&measured_row_heights(&block.children));
     (CONTAINER_PADDING * 2.0 + container_header_height(block) + content).max(CELL_HEIGHT)
@@ -157,7 +177,7 @@ fn row_offsets(row_heights: &[f64]) -> Vec<f64> {
 /// grid, counted by the same rule, never below [`NESTED_CELL_WIDTH`].
 fn required_width(block: &Block, leaf_width: f64) -> f64 {
     if block.children.is_empty() {
-        return leaf_width;
+        return leaf_width.max(shape_size(block).0);
     }
     let inner_columns = block.columns.max(1) as f64;
     (CONTAINER_PADDING * 2.0
@@ -211,11 +231,21 @@ fn place_grid(blocks: &[Block], origin_x: f64, origin_y: f64, cell_width: f64) -
                     inner_cell_width,
                 )
             };
+            let shape = block.shape.as_ref().map(map_shape);
+            // A circular shape may live inside a wider span. Use the actual
+            // inscribed square, not the full cell, for relationship endpoints.
+            let bounds = if matches!(block.shape, Some(NodeShape::Circle | NodeShape::DoubleCircle)) {
+                let d = width.min(height);
+                Bounds { x: x + (width - d) / 2.0, y: y + (height - d) / 2.0, width: d, height: d }
+            } else {
+                Bounds { x, y, width, height }
+            };
             BlockLayout {
                 id: block.id.clone(),
+                shape,
                 label: block.label.clone(),
                 span: block.span,
-                bounds: Bounds { x, y, width, height },
+                bounds,
                 columns: block.columns,
                 children,
             }

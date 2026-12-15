@@ -343,3 +343,34 @@ fn block_caption_punctuation_is_not_a_span_or_relationship() {
     assert!(parse("block\nA[\"A: label\"]:0").is_err());
     assert!(parse("block\nA[\"A: label\"]:-2").is_err());
 }
+
+#[test]
+fn canonical_caption_delimiters_survive_nested_grids_spans_and_links() {
+    use xmermaid_parser::ast::NodeShape::*;
+    let ast = block(r#"block
+        columns 2
+        block:group:2
+          columns 2
+          r("Start -- sync") s(["Continue"])
+          sub[["Worker: 2"]] db[("DB")]
+          c(("A [tag]")) dc((("Done")))
+          d{"Valid?"} h{{"Stage"}}:2
+        end
+        d --> dc
+    "#);
+    let cells = &ast.blocks[0].children;
+    assert_eq!(cells.len(), 8);
+    for (cell, shape) in cells.iter().zip([
+        Rounded, Stadium, Subroutine, Cylinder, Circle, DoubleCircle, Diamond, Hexagon,
+    ]) {
+        assert_eq!(cell.shape, Some(shape));
+    }
+    assert_eq!(cells[0].label.as_str(), "Start -- sync");
+    assert_eq!(cells[2].label.as_str(), "Worker: 2");
+    assert_eq!(cells[4].label.as_str(), "A [tag]");
+    assert_eq!((cells[7].row, cells[7].column, cells[7].span), (4, 0, 2));
+    assert_eq!(ast.relationships.len(), 1);
+    assert_eq!(ast.relationships[0].from, "d");
+    assert_eq!(ast.relationships[0].to, "dc");
+    assert!(ast.relationships[0].arrow_at_target);
+}

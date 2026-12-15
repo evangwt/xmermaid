@@ -5197,7 +5197,7 @@ fn split_block_cells(statement: &str) -> Result<Vec<String>, ParseError> {
     let mut quoted = false;
     for character in statement.chars() {
         match character {
-            '"' if bracket_depth > 0 => {
+            '"' => {
                 quoted = !quoted;
                 cell.push(character);
             }
@@ -5311,11 +5311,17 @@ fn parse_swimlane_edge(value: &str) -> Result<Edge, ParseError> {
     Ok(Edge { from: from.trim().to_string(), to: to.to_string(), style: EdgeStyle::Arrow, label, min_length: 1, start_marker: None, end_marker: None })
 }
 
-fn parse_block_cell(value: &str) -> Result<(String, Label, usize, bool), ParseError> {
-    // A colon inside a quoted caption is text, not a width suffix.
-    let (token, span) = if value.ends_with("\"]") {
-        (value, 1)
-    } else if let Some((token, span)) = value.rsplit_once(':') {
+struct BlockCell {
+    id: String,
+    label: Label,
+    span: usize,
+    shape: Option<NodeShape>,
+}
+
+fn parse_block_cell(value: &str, canonical: bool) -> Result<BlockCell, ParseError> {
+    // Ignore colons inside a quoted label. Only the suffix after its close
+    // may be a span, regardless of which delimiters surround the label.
+    let (token, span) = if let Some((token, span)) = value.rsplit_once(':').filter(|(_, suffix)| !suffix.contains('"')) {
         let span = span.parse::<usize>().ok().filter(|span| *span > 0)
             .ok_or_else(|| ParseError::UnexpectedToken(format!("Block spans must be positive integers: {}", value)))?;
         (token, span)
@@ -5323,18 +5329,33 @@ fn parse_block_cell(value: &str) -> Result<(String, Label, usize, bool), ParseEr
         (value, 1)
     };
     if token == "space" {
-        return Ok((String::new(), Label::default(), span, true));
+        return Ok(BlockCell { id: String::new(), label: Label::default(), span, shape: None });
     }
-    let (id, label) = if let Some((id, label)) = token.split_once("[\"") {
-        let label = label.strip_suffix("\"]").ok_or_else(|| ParseError::UnexpectedToken(format!("Block labels require id[\"Label\"] syntax: {}", value)))?;
-        (id, label)
+    let (id, label, shape) = if let Some((prefix, rest)) = token.split_once('"') {
+        let invalid = || ParseError::UnexpectedToken(format!("Invalid block caption or shape: {}", value));
+        let (label, suffix) = rest.split_once('"').ok_or_else(invalid)?;
+        let (id, open) = prefix.split_at(prefix.find(['[', '(', '{']).ok_or_else(invalid)?);
+        let shape = match (open, suffix) {
+            ("[", "]") => None,
+            _ if !canonical => return Err(invalid()),
+            ("(", ")") => Some(NodeShape::Rounded),
+            ("([", "])") => Some(NodeShape::Stadium),
+            ("[[", "]]") => Some(NodeShape::Subroutine),
+            ("[(", ")]") => Some(NodeShape::Cylinder),
+            ("((", "))") => Some(NodeShape::Circle),
+            ("(((", ")))") => Some(NodeShape::DoubleCircle),
+            ("{", "}") => Some(NodeShape::Diamond),
+            ("{{", "}}") => Some(NodeShape::Hexagon),
+            _ => return Err(invalid()),
+        };
+        (id, label, shape)
     } else {
-        (token, token)
+        (token, token, None)
     };
     if !block_identifier(id) || label.is_empty() {
         return Err(ParseError::UnexpectedToken(format!("Block ids must be identifiers and labels non-empty: {}", value)));
     }
-    Ok((id.to_string(), Label::sanitize(label), span, false))
+    Ok(BlockCell { id: id.to_string(), label: Label::sanitize(label), span, shape })
 }
 
 fn parse_block_relationship(statement: &str) -> Result<BlockRelationship, ParseError> {
@@ -5478,6 +5499,7 @@ fn parse_block_grid(
             blocks.push(Block {
                 id: header.id,
                 label: header.label,
+                shape: None,
                 span: header.span,
                 row,
                 column,
@@ -5505,11 +5527,12 @@ fn parse_block_grid(
             position.word = end;
             continue;
         }
-        let (id, label, span, is_space) = parse_block_cell(word)?;
+        let BlockCell { id, label, span, shape } = parse_block_cell(word, flow)?;
         place_block_span(declared_columns, flow, span, &mut row, &mut column)?;
-        if !is_space {
+        if !id.is_empty() {
             blocks.push(Block {
                 id,
+                shape,
                 label,
                 span,
                 row,
@@ -5543,7 +5566,7 @@ fn parse_block_grid(
 /// and a label keeping its spaces — or one, `a-->b`. The word before an arrow
 /// is its left end. What follows is separate: a cell, or `end`.
 fn block_relationship_end(line: &[String], word: usize) -> Option<usize> {
-    let has_link = |token: &String| token.split('[').next().unwrap_or_default().contains("--");
+    let has_link = |token: &String| token.split('"').next().unwrap_or_default().contains("--");
     let arrow_follows = line.get(word + 1).is_some_and(has_link);
     if !has_link(&line[word]) && !arrow_follows {
         return None;

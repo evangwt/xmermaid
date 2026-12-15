@@ -326,6 +326,9 @@ pub struct QuadrantChartLayout {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BlockLayout {
     pub id: String,
+    /// Absent for legacy/plain cells and composites.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<NodeShape>,
     pub label: Label,
     pub span: usize,
     pub bounds: Bounds,

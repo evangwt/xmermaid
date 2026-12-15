@@ -185,6 +185,7 @@ export interface QuadrantChartLayout {
 
 export interface BlockLayout {
   id: string;
+  shape?: NodeShape;
   label: string;
   span: number;
   bounds: Bounds;

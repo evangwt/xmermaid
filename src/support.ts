@@ -1124,6 +1124,16 @@ function splitKeyword(statement: string): [string, string] {
 const BLOCK_ID = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** A grid cell: `id`, `id["Label"]`, `space`, each with an optional `:span`. */
 const BLOCK_CELL = /^(?:(?:space|[A-Za-z_][A-Za-z0-9_]*(?:\["[^"\r\n]+"\])?)(?::[1-9]\d*)?)$/;
+/** Canonical quoted leaf shapes. Match pairs explicitly: a mixed closer is not a label. */
+const BLOCK_SHAPES = new Map([
+  ['(', ')'], ['([', '])'], ['[[', ']]'], ['[(', ')]'],
+  ['((', '))'], ['(((', ')))'], ['{', '}'], ['{{', '}}'],
+]);
+function isBlockShape(word: string): boolean {
+  const m = /^[A-Za-z_][A-Za-z0-9_]*([(\[{]{1,3})"[^"\r\n]+"([)\]}]{1,3})(?::[1-9]\d*)?$/.exec(word);
+  return !!m && BLOCK_SHAPES.get(m[1]!) === m[2];
+}
+
 /** A relationship written as one word, `a-->b` or `a--b`. */
 const BLOCK_RELATIONSHIP = /^[A-Za-z_][A-Za-z0-9_]*(?:--|-->)[A-Za-z_][A-Za-z0-9_]*$/;
 /** A composite opener: the anonymous `block`, or `block:id["Label"][:span]`. */
@@ -1139,7 +1149,7 @@ function splitBlockWords(line: string): string[] | null {
   let depth = 0;
   let quoted = false;
   for (const character of line) {
-    if (character === '"' && depth > 0) {
+    if (character === '"') {
       quoted = !quoted;
       word += character;
     } else if (character === '[' && !quoted) {
@@ -1166,7 +1176,7 @@ function detectUnsupportedBlockFeatures(source: string): UnsupportedFeature[] {
   const unsupported = (line: SourceLine) => features.push(unsupportedSyntax(
     'block.advanced',
     line,
-    'Block statements must be columns, block cells (id["Label"][:span] or space[:span]), composite blocks (block:id["Label"][:span] ... end), or id -- id relationships between declared blocks; arrows beyond -- and -->, shapes, classes, styles, and edge labels are not supported yet.',
+    'Block statements must be columns, block cells (id["Label"][:span] or space[:span]), composite blocks (block:id["Label"][:span] ... end), or id -- id relationships between declared blocks; arrows beyond -- and -->, advanced shapes, classes, styles, and edge labels are not supported yet.',
     'error',
   ));
   // One entry per open grid, the document's own first: whether it has
@@ -1174,6 +1184,7 @@ function detectUnsupportedBlockFeatures(source: string): UnsupportedFeature[] {
   // A stray `end` is reported on its own line and a composite left open on
   // the last statement of the diagram.
   const grids: boolean[] = [false];
+  let canonical = false;
   let last: SourceLine | null = null;
   for (const line of linesWithRanges(source)) {
     const trimmed = line.text.trim();
@@ -1181,6 +1192,7 @@ function detectUnsupportedBlockFeatures(source: string): UnsupportedFeature[] {
     // Only the first statement is the diagram header. A later bare 'block'
     // opens an anonymous grid, even when the document uses the same word.
     if (!last && (trimmed === 'block' || trimmed === 'block-beta')) {
+      canonical = trimmed === 'block';
       last = line;
       continue;
     }
@@ -1213,7 +1225,7 @@ function detectUnsupportedBlockFeatures(source: string): UnsupportedFeature[] {
         // A relationship is three words, or one that carries its arrow.
         index += 3;
       } else {
-        valid = BLOCK_CELL.test(word) || BLOCK_RELATIONSHIP.test(word);
+        valid = BLOCK_CELL.test(word) || (canonical && isBlockShape(word)) || BLOCK_RELATIONSHIP.test(word);
         if (valid) grids[grids.length - 1] = true;
         index += 1;
       }
@@ -1507,7 +1519,7 @@ function partialSankey(): DiagramSupportEntry { return { diagramType: 'sankey', 
 function partialQuadrant(): DiagramSupportEntry { return { diagramType: 'quadrant', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'quadrant.axes', label: 'title, axis labels, and quadrant captions', status: 'supported' }, { id: 'quadrant.points', label: 'normalized [0, 1] coordinate points', status: 'supported' }, { id: 'quadrant.point-styling', label: 'direct radius, color, stroke-color, and stroke-width point styles', status: 'supported' }, { id: 'quadrant.point-links', label: 'point-to-point connectors (A --> B) accepted; endpoints render, connector line not drawn', status: 'supported' }, { id: 'quadrant.classes', label: 'classDef definitions (color or fill) and leading or trailing :::class point references', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'quadrant.advanced', label: 'front-matter configuration and theme variables', status: 'unsupported' }] }; }
 function partialXyChart(): DiagramSupportEntry { return { diagramType: 'xychart', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'xychart.categorical-axis', label: 'categorical x-axis labels (with optional titles) and numeric y-axis ranges', status: 'supported' }, { id: 'xychart.numeric-axis', label: 'numeric x-axis ranges and auto y-axis ranges from data', status: 'supported' }, { id: 'xychart.horizontal', label: 'horizontal XY chart orientation', status: 'supported' }, { id: 'xychart.axis-titles', label: 'quoted or unquoted x/y-axis titles', status: 'supported' }, { id: 'xychart.bar-line-series', label: 'ordered bar and line series', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'xychart.advanced', label: 'front-matter configuration, data labels, named series legends, and theme variables', status: 'unsupported' }] }; }
 function partialArchitecture(): DiagramSupportEntry { return { diagramType: 'architecture', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'architecture.service', label: 'services with an optional icon (`cloud`, `database`, `disk`, `internet`, `server` glyphs; other names show `?`), optional icon text, optional title, and `in <group>` membership', status: 'supported' }, { id: 'architecture.relationship', label: 'relationships between services and groups: `--`, `-->`, `<--`, `<-->`, an optional `-[title]` label, and `{group}` ends that attach to the enclosing group border', status: 'supported' }, { id: 'architecture.groups', label: 'group containers rendered as labeled boxes with an optional title icon, nested through `in <parent>`; an empty group is a dashed box', status: 'supported' }, { id: 'architecture.junctions', label: 'junction nodes, including `in <group>` membership', status: 'supported' }, { id: 'architecture.align', label: 'align row/column hints parsed and recorded; the delegated layout does not enforce them (non-blocking warning)', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description; the `title` directive is kept as metadata and not drawn', status: 'supported' }], unsupportedSyntax: [{ id: 'architecture.advanced', label: 'configuration, icon packs beyond the five built-in glyphs, and enforced port sides (lines attach where the layout routes them)', status: 'unsupported' }] }; }
-function partialBlock(): DiagramSupportEntry { return { diagramType: 'block', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'block.grid', label: '`block` flows cells and spaces across lines and wraps at `columns N`; `block-beta` keeps one row per source line', status: 'supported' }, { id: 'block.nested', label: 'named and anonymous composite blocks (`block:id["Label"][:span] ... end`), written across lines or inline on one (`block:g A B end`), that own their nested columns, rows, and spans', status: 'supported' }, { id: 'block.relationship', label: 'direct -- and --> relationships between declared blocks at any nesting depth, on their own line or after the cells they name', status: 'supported' }], unsupportedSyntax: [{ id: 'block.advanced', label: 'other arrows, edge labels, shapes, classes, styles, and configuration', status: 'unsupported' }] }; }
+function partialBlock(): DiagramSupportEntry { return { diagramType: 'block', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'block.grid', label: '`block` flows cells and spaces across lines and wraps at `columns N`; `block-beta` keeps one row per source line', status: 'supported' }, { id: 'block.leafShape', label: 'quoted rounded, stadium, subroutine, cylinder, circle, double circle, diamond and hexagon cells in canonical block grids', status: 'supported' }, { id: 'block.nested', label: 'named and anonymous composite blocks (`block:id["Label"][:span] ... end`), written across lines or inline on one (`block:g A B end`), that own their nested columns, rows, and spans', status: 'supported' }, { id: 'block.relationship', label: 'direct -- and --> relationships between declared blocks at any nesting depth, on their own line or after the cells they name', status: 'supported' }], unsupportedSyntax: [{ id: 'block.advanced', label: 'other arrows, edge labels, other shapes, classes, styles, and configuration', status: 'unsupported' }] }; }
 function partialKanban(): DiagramSupportEntry { return { diagramType: 'kanban', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'kanban.columns', label: 'ordered columns with bracketed or bare labels (ASCII or non-ASCII identifiers)', status: 'supported' }, { id: 'kanban.tasks', label: 'space-indented tasks within columns', status: 'supported' }, { id: 'kanban.metadata', label: 'task `@{ }` metadata: ticket on the card label, assigned/priority as a subtitle line (unknown keys ignored with a warning)', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'kanban.advanced', label: 'YAML configuration, ticketBaseUrl, custom styles, and metadata keys beyond `ticket`', status: 'unsupported' }] }; }
 function partialTreemap(): DiagramSupportEntry { return { diagramType: 'treemap', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'treemap.hierarchy', label: 'quoted category hierarchy indented by a consistent space step (depth is relative)', status: 'supported' }, { id: 'treemap.leaf-value', label: 'positive numeric leaf values', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'treemap.advanced', label: 'YAML configuration, classes, and styles', status: 'unsupported' }] }; }
 function partialRadar(): DiagramSupportEntry { return { diagramType: 'radar', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'radar.axes', label: 'three or more named axes', status: 'supported' }, { id: 'radar.curves', label: 'finite numeric curves with matching axis values', status: 'supported' }, { id: 'radar.range', label: 'title and min/max numeric range', status: 'supported' }, { id: 'radar.graticule', label: 'graticule circle or polygon ring shape with ticks count', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'radar.advanced', label: 'YAML configuration, classes, styles, and showLegend legends', status: 'unsupported' }] }; }

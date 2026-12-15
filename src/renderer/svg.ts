@@ -634,7 +634,7 @@ export class SVGRenderer {
             label_lines: block.label.split('\n'),
             center: { x: block.bounds.x + block.bounds.width / 2, y: block.bounds.y + block.bounds.height / 2 },
             bounds: block.bounds,
-            shape: 'RoundedRect',
+            shape: block.shape ?? 'RoundedRect',
           });
         }
         if (block.children?.length) collectNodes(block.children);
@@ -669,6 +669,10 @@ export class SVGRenderer {
         const node = nodeMap.get(block.id);
         if (!node) continue;
         const rendered = this.renderNode(node);
+        if (block.shape === 'DoubleCircle') {
+          // A fixed 6px ring gap leaves room for the centered label.
+          rendered.querySelectorAll('circle')[1]?.setAttribute('r', String(block.bounds.width / 2 - 6));
+        }
         rendered.classList.add('block-node');
         group.appendChild(rendered);
       }

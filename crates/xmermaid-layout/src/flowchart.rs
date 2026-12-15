@@ -47,7 +47,7 @@ pub(crate) const CONTAINER_PADDING: f64 = 18.0;
 
 /// Map parser NodeShape to layout NodeShape.
 /// Some shapes are simplified for layout purposes.
-fn map_shape(parser_shape: &ParserNodeShape) -> NodeShape {
+pub(crate) fn map_shape(parser_shape: &ParserNodeShape) -> NodeShape {
     match parser_shape {
         ParserNodeShape::Rect => NodeShape::Rectangle,
         ParserNodeShape::Rounded => NodeShape::RoundedRect,

@@ -1012,6 +1012,7 @@ const SUPPORT_RENDER_SAMPLES: Record<string, string> = {
 
   // block
   'block::block.grid': 'block-beta\n  columns 3\n  A B C',
+  'block::block.leafShape': 'block\n  columns 2\n  job("Start") db[("Inventory")] choose{"Valid?"} done((("Done")))',
   'block::block.nested': 'block-beta\n  columns 2\n  block:group["Group"]:2\n    columns 2\n    A B\n  end\n  block:inner X end\n  C\n  group --> C',
   'block::block.relationship': 'block-beta\n  A\n  B\n  A --> B\n  A--B',
 

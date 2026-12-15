@@ -910,6 +910,9 @@ pub struct BlockAst {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Block {
     pub id: String,
+    /// Absent for legacy/plain cells and composites.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<NodeShape>,
     pub label: Label,
     pub span: usize,
     pub row: usize,

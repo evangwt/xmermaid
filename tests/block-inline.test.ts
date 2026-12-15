@@ -190,3 +190,41 @@ describe('canonical block header', () => {
     expect(blocked('block\n  A\n  style A fill:#123')).toBe(true);
   });
 });
+
+describe('canonical quoted Block leaf shapes', () => {
+  it.each([
+    ['a("Start job")', 'rect', 1, 'Start job'],
+    ['a(["Start job"])', 'rect', 1, 'Start job'],
+    ['a[["Start job"]]', 'line', 2, 'Start job'],
+    ['a[("Inventory: DB")]', 'path', 2, 'Inventory: DB'],
+    ['a(("Checkpoint"))', 'circle', 1, 'Checkpoint'],
+    ['a{"Check -- OK?"}', 'polygon', 1, 'Check -- OK?'],
+    ['a{{"Check [ID]"}}', 'polygon', 1, 'Check [ID]'],
+    ['a((("Review complete")))', 'circle', 2, 'Review complete'],
+  ] as const)('paints %s rather than substituting a plain box', async (cell, tag, count, label) => {
+    const source = 'block\n columns 2\n block:g:2\n columns 2\n ' + cell + ':2\n b c\n end';
+    expect(detectUnsupportedFeatures(source).filter(d => d.severity === 'error')).toHaveLength(0);
+    const renderer = new XMermaid({ container: document.createElement('div') });
+    const { svg } = await renderer.renderToSVGElement(source, { theme: LIGHT_THEME });
+    const shape = svg.querySelector('#node-a')!;
+    expect(shape.querySelectorAll(tag)).toHaveLength(count);
+    expect(shape.querySelector('text')?.textContent).toBe(label);
+    expect(svg.querySelectorAll('.block-node')).toHaveLength(3);
+    if (tag === 'rect') {
+      const r = shape.querySelector('rect')!;
+      expect(+r.getAttribute('rx')! === +r.getAttribute('height')! / 2).toBe(cell.includes('(['));
+    }
+    if (tag === 'polygon') {
+      const p = shape.querySelector('polygon')!;
+      expect(p.getAttribute('points')!.trim().split(/\s+/)).toHaveLength(cell.includes('{{') ? 6 : 4);
+    }
+  });
+
+  it.each(['a("broken"]', 'a{{"broken"}', 'a[""]', 'a(["broken"]', 'a((bad))',
+    'a{"ok"}:0', 'a(("x")', 'a{"ok"}style', 'a(("bad""label"))', 'a["x"]attr', 'a(("bad")]:2',
+  ])('rejects malformed %s in the gate and parser', cell => {
+    const source = 'block\n' + cell;
+    expect(detectUnsupportedFeatures(source).some(d => d.severity === 'error')).toBe(true);
+    expect(() => parseDsl(source)).toThrow();
+  });
+});
