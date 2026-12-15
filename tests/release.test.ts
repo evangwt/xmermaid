@@ -220,6 +220,10 @@ process.exit(97);
       ...process.env,
       PATH: `${bin}${delimiter}${process.env.PATH}`,
       XM_SHIM_STATE: state,
+      // Test repositories only expose the local github fixture; do not inherit
+      // the caller's real release remote or custom workflow.
+      XMERMAID_RELEASE_REMOTE: 'github',
+      XMERMAID_RELEASE_WORKFLOW: 'publish-npm.yml',
       XMERMAID_RELEASE_DIR: renderer,
       XMERMAID_LIVE_DIR: live,
       XMERMAID_RELEASE_RUN_WAIT_MS: '0',
