@@ -1233,7 +1233,7 @@ fn test_mindmap_diagram_basic_subset() {
 // ============================================================
 
 #[test]
-fn test_dedup_first_definition_wins() {
+fn test_dedup_bare_reference_never_erases_an_existing_label() {
     let fc = fc("graph TD\n  A[First]-->B\n  A-->C");
     let a = fc.nodes.iter().find(|n| n.id == "A").unwrap();
     assert_eq!(a.label.as_deref(), Some("First"));
@@ -1242,10 +1242,10 @@ fn test_dedup_first_definition_wins() {
 #[test]
 fn test_dedup_target_appears_later_with_label() {
     let fc = fc("graph TD\n  A-->B\n  C-->B[Labeled]");
-    // B first appears without label (from A-->B), then with label
-    // First definition wins: B has no label
-    let b = fc.nodes.iter().find(|n| n.id == "B").unwrap();
-    assert_eq!(b.label, None, "First definition wins for dedup");
+    // Mermaid flowDb.addVertex updates explicitly supplied text independently.
+    assert_eq!(fc.nodes.iter().filter(|n| n.id == "B").count(), 1);
+    assert_eq!(fc.nodes[1].id, "B", "the first endpoint preserves its insertion order");
+    assert_eq!(fc.nodes[1].label.as_deref(), Some("Labeled"));
 }
 
 #[test]

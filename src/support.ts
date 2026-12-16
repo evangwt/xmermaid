@@ -30,6 +30,7 @@ export type UnsupportedFeatureId =
   | 'flowchart.cylinderShape'
   | 'flowchart.thickLineEdge'
   | 'flowchart.extendedLineEdge'
+  | 'gitgraph.parallel-ignored'
   | 'flowchart.extendedThickEdge'
   | 'flowchart.bidirectionalEdge'
   | 'flowchart.circleEdge'
@@ -58,6 +59,8 @@ export type UnsupportedFeatureId =
   | 'block.advanced'
   | 'kanban.advanced'
   | 'kanban.metadata-ignored'
+  | 'treemap.style'
+  | 'treemap.config'
   | 'treemap.advanced'
   | 'radar.advanced'
   | 'packet.advanced'
@@ -65,7 +68,11 @@ export type UnsupportedFeatureId =
   | 'swimlanes.advanced'
   | 'treeview.advanced'
   | 'wardley.advanced'
-  | 'cynefin.advanced';
+  | 'railroad.dialect'
+  | 'railroad.configuration'
+  | 'cynefin.advanced'
+  | 'usecase.config'
+  | 'usecase.engine-native';
 
 export interface SupportSourceRange {
   startOffset: number;
@@ -146,11 +153,12 @@ const SUPPORT_MATRIX: SupportMatrix = {
         { id: 'flowchart.extended-length', label: 'extended edge lengths via extra dashes or equals signs', status: 'supported' },
         { id: 'flowchart.chained-ampersand', label: 'A & B --> C & D multi-source and multi-target edges', status: 'supported' },
         { id: 'flowchart.subgraph-containers', label: 'subgraph containers rendered as labeled boxes, including edges to container ids', status: 'supported' },
+        { id: 'flowchart.flat-subgraph-direction', label: 'independent directions for eligible named top-level leaf groups in horizontal flowcharts; direct outside-to-member links inherit the outer direction', status: 'partial' },
         { id: 'flowchart.hyphenatedNodeId', label: 'hyphenated node ids', status: 'supported' },
         { id: 'flowchart.entityCodeLabel', label: 'HTML entity code labels decoded to characters', status: 'supported' },
         { id: 'flowchart.inlineClass', label: 'inline ::: class assignments', status: 'supported' },
         { id: 'flowchart.linkStyle', label: 'linkStyle statements with safe color, stroke-width, and stroke-dasharray values', status: 'supported' },
-        { id: 'flowchart.expandedShape', label: 'A@{ shape: ..., label: ... } expanded shape declarations', status: 'supported' },
+        { id: 'flowchart.expandedShape', label: 'A@{ shape: ..., label: ... } expanded shapes, including subproc, cyl, lean-r/lean-l, trap-b/trap-t, dbl-circ, odd, datastore, text, notch-rect, lin-rect, div-rect, win-pane, tag-rect, doc, lin-doc, docs, tag-doc, flip-tri, sl-rect, st-rect, flag, sm-circ, fr-circ, f-circ, cross-circ, fork/join, delay, h-cyl, lin-cyl, curv-trap, hourglass, brace/brace-r/braces, bolt, tri, notch-pent, and bow-rect', status: 'supported' },
         { id: 'flowchart.namedColors', label: 'CSS named colors, transparent, none, and currentColor in styles', status: 'supported' },
       ],
       unsupportedSyntax: [
@@ -159,12 +167,12 @@ const SUPPORT_MATRIX: SupportMatrix = {
         { id: 'flowchart.invalidDirection', label: 'invalid graph/flowchart directions', status: 'unsupported' },
         { id: 'flowchart.unterminatedLabel', label: 'unterminated node or edge labels', status: 'unsupported' },
         { id: 'flowchart.expandedShapeUnsupported', label: 'expanded shape declarations with unsupported shape names or properties', status: 'unsupported' },
-        { id: 'flowchart.subgraph-direction', label: 'direction statements inside subgraphs (parsed, layout ignores them)', status: 'unsupported' },
+        { id: 'flowchart.subgraph-direction', label: 'nested or complex local subgraph directions outside the flat-group layout support (preserved in source)', status: 'unsupported' },
       ],
     },
     ...DIAGRAM_CATALOG
       .filter(([diagramType]) => diagramType !== 'flowchart')
-      .map(([diagramType]) => diagramType === 'sequence'
+      .map(([diagramType]) => diagramType === 'usecase' ? partialUsecase() : diagramType === 'sequence'
         ? partialSequence()
         : diagramType === 'class'
           ? partialClass()
@@ -183,14 +191,19 @@ const SUPPORT_MATRIX: SupportMatrix = {
                   : diagramType === 'gantt'
                 ? fullySupported('gantt', [
                     { id: 'gantt.title', label: 'chart titles drawn above the timeline (multi-line titles supported)', status: 'supported' },
-      { id: 'gantt.dated-task', label: 'sectioned tasks with ISO start dates and Nd/Nw/Nh durations', status: 'supported' },
+                    { id: 'gantt.dated-task', label: 'sectioned tasks with ISO start dates and Nd/Nw/Nh durations', status: 'supported' },
+                    { id: 'gantt.civil-axis', label: 'civil-day time scale and date axis (common axisFormat date tokens)', status: 'supported' },
                     { id: 'gantt.states', label: 'done, active, and crit task states rendered with colors', status: 'supported' },
                     { id: 'gantt.milestones', label: 'milestone tasks rendered as diamonds', status: 'supported' },
                     { id: 'gantt.dependencies', label: 'after <task> start dependencies', status: 'supported' },
-                    { id: 'gantt.date-format', label: 'dateFormat directives built from YYYY, MM, and DD tokens', status: 'supported' },
-                    { id: 'gantt.unix-date-format', label: 'dateFormat X, x, and unix unix-timestamp task dates', status: 'supported' },
+                    { id: 'gantt.until', label: 'until <task IDs> uses the earliest referenced start', status: 'supported' },
+                    { id: 'gantt.date-format', label: 'dateFormat full dates use YYYY, MM, and DD in declared order, with -, /, ., or no separator', status: 'supported' },
+                    { id: 'gantt.unix-date-format', label: 'dateFormat X, x, and unix on an exact millisecond UTC time scale', status: 'supported' },
+                    { id: 'gantt.clock', label: 'dateFormat HH:mm same-day clock schedules and milestone midpoints', status: 'supported' },
+                    { id: 'gantt.vertical', label: 'vert full-height markers do not consume a task row', status: 'supported' },
                     { id: 'gantt.multi-dependency', label: 'multiple after anchors (after t1 t2 starts after all finish)', status: 'supported' },
                     { id: 'gantt.excludes', label: 'excludes weekends, weekdays, and dates with working-day duration expansion', status: 'supported' },
+                    { id: 'gantt.weekend', label: 'weekend friday or saturday controls which days excludes weekends skips', status: 'supported' },
                     { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' },
                     { id: 'theme.init-directive', label: '%%{init}%% theme directive selecting the default, dark, light, neutral, forest, or minimal theme', status: 'supported' },
                   ])
@@ -244,6 +257,8 @@ const SUPPORT_MATRIX: SupportMatrix = {
                                               ? partialWardley()
                                               : diagramType === 'cynefin'
                                                 ? partialCynefin()
+                                                : diagramType === 'railroad'
+                                                  ? partialRailroad()
                             : planned(diagramType)),
   ],
 };
@@ -288,6 +303,8 @@ export function analyzeSupport(source: string): SupportReport {
 
 export function detectUnsupportedFeatures(source: string): UnsupportedFeature[] {
   const diagramType = detectDiagramType(source);
+  if (diagramType === 'usecase') return detectUnsupportedUsecaseFeatures(source);
+  if (diagramType === 'railroad') return detectUnsupportedRailroadFeatures(source);
   if (diagramType === 'sequence') {
     return detectUnsupportedSequenceFeatures(source);
   }
@@ -372,7 +389,18 @@ export function detectUnsupportedFeatures(source: string): UnsupportedFeature[] 
     return features;
   }
   if (diagramType === 'requirement') return [];
-  if (diagramType === 'gitgraph') return [];
+  if (diagramType === 'gitgraph') {
+    // This option changes what position means. Warn rather than silently
+    // present chronological positions as parallel ancestry columns.
+    const lines = linesWithRanges(source);
+    const first = lines.findIndex(line => line.text.trim() !== '');
+    if (first < 0 || lines[first]?.text.trim() !== '---') return [];
+    const end = lines.findIndex((line, i) => i > first && line.text.trim() === '---');
+    if (end < 0) return [];
+    const option = lines.slice(first + 1, end).find(line => /^\s*parallelCommits:\s*true\s*(?:#.*)?$/.test(line.text));
+    return option ? [unsupportedSyntax('gitgraph.parallel-ignored', option,
+      'GitGraph parallelCommits is not supported; positions still show chronological commit order.')] : [];
+  }
   if (diagramType === 'c4') return [];
   if (diagramType !== 'flowchart') {
     return [unsupportedDiagramFeature(source, diagramType)];
@@ -885,15 +913,30 @@ function detectUnsupportedSankeyFeatures(source: string): UnsupportedFeature[] {
 
 function detectUnsupportedQuadrantFeatures(source: string): UnsupportedFeature[] {
   const features: UnsupportedFeature[] = [];
+  let header: SourceLine | undefined;
+  let body = false;
   for (const line of linesWithRanges(source)) {
     const trimmed = line.text.trim();
-    if (!trimmed || /^quadrantChart\b/i.test(trimmed)) continue;
-    // Point styling (radius/color/stroke), :::class, and classDef are
-    // supported; only front-matter configuration remains unsupported.
-    if (/^(?:---|config:|themeVariables:)/i.test(trimmed)) {
-      features.push(unsupportedSyntax('quadrant.advanced', line, 'Quadrant configuration and theme variables are not supported yet.', 'error'));
+    if (!trimmed || trimmed.startsWith('%%')) continue;
+    if (!body && trimmed === '---') {
+      if (header) { header = undefined; body = true; }
+      else header = line;
+      continue;
     }
+    if (header) {
+      // The native parser verifies nesting, duplicates, exact values and bounds.
+      if (!trimmed.startsWith('#') && !/^(config|quadrantChart|chartWidth|chartHeight|themeVariables|quadrant[1-4]TextFill):(?:\s|$)/.test(trimmed)) {
+        features.push(unsupportedSyntax('quadrant.advanced', line,
+          'Quadrant frontmatter only supports chartWidth, chartHeight and quadrant text fills.', 'error'));
+      }
+      continue;
+    }
+    body = true;
+    if (/^(?:---|config:|themeVariables:)/i.test(trimmed)) features.push(unsupportedSyntax('quadrant.advanced', line,
+      'Quadrant configuration belongs in a leading header.', 'error'));
   }
+  if (header) features.push(unsupportedSyntax('quadrant.advanced', header,
+    'Quadrant frontmatter is missing its closing delimiter.', 'error'));
   return features;
 }
 
@@ -1136,6 +1179,16 @@ function isBlockShape(word: string): boolean {
 
 /** A relationship written as one word, `a-->b` or `a--b`. */
 const BLOCK_RELATIONSHIP = /^[A-Za-z_][A-Za-z0-9_]*(?:--|-->)[A-Za-z_][A-Za-z0-9_]*$/;
+/** Canonical quoted arrow captions; keep the legacy block-beta grammar unchanged. */
+const BLOCK_ARROW_CAPTION = /^[A-Za-z_][A-Za-z0-9_]*\s*--\s*"([^"\r\n]+)"\s*-->\s*[A-Za-z_][A-Za-z0-9_]*$/;
+
+function blockCaptionEnd(words: string[], start: number): number {
+  if (!words[start]!.includes('--') && !words[start + 1]?.startsWith('--')) return start;
+  for (let end = start + 1; end <= Math.min(words.length, start + 5); end++) {
+    if (BLOCK_ARROW_CAPTION.exec(words.slice(start, end).join(' '))?.[1]?.trim()) return end;
+  }
+  return start;
+}
 /** A composite opener: the anonymous `block`, or `block:id["Label"][:span]`. */
 const BLOCK_COMPOSITE = /^block(?::[A-Za-z_][A-Za-z0-9_]*(?:\["[^"\r\n]+"\])?(?::[1-9]\d*)?)?$/;
 
@@ -1176,7 +1229,7 @@ function detectUnsupportedBlockFeatures(source: string): UnsupportedFeature[] {
   const unsupported = (line: SourceLine) => features.push(unsupportedSyntax(
     'block.advanced',
     line,
-    'Block statements must be columns, block cells (id["Label"][:span] or space[:span]), composite blocks (block:id["Label"][:span] ... end), or id -- id relationships between declared blocks; arrows beyond -- and -->, advanced shapes, classes, styles, and edge labels are not supported yet.',
+    'Block statements must be columns, cells, composites, or relationships between declared blocks. Canonical block supports quoted captions on --> links; other arrow forms, advanced shapes, classes, and styles are not supported yet.',
     'error',
   ));
   // One entry per open grid, the document's own first: whether it has
@@ -1207,7 +1260,10 @@ function detectUnsupportedBlockFeatures(source: string): UnsupportedFeature[] {
     let index = 0;
     while (index < words.length && valid) {
       const word = words[index]!;
-      if (word === 'columns' && /^(?:auto|[1-9]\d*)$/.test(words[index + 1] ?? '')) {
+      const captionEnd = canonical ? blockCaptionEnd(words, index) : index;
+      if (captionEnd > index) {
+        index = captionEnd;
+      } else if (word === 'columns' && /^(?:auto|[1-9]\d*)$/.test(words[index + 1] ?? '')) {
         valid = !grids[grids.length - 1];
         index += 2;
       } else if (word === 'block' || word.startsWith('block:')) {
@@ -1298,54 +1354,110 @@ function detectUnsupportedKanbanFeatures(source: string): UnsupportedFeature[] {
 
 function detectUnsupportedTreemapFeatures(source: string): UnsupportedFeature[] {
   const features: UnsupportedFeature[] = [];
+  let header: SourceLine | undefined;
+  let bodyStarted = false;
   for (const line of linesWithRanges(source)) {
     const trimmed = line.text.trim();
-    if (!trimmed || trimmed.startsWith('%%') || trimmed === 'treemap-beta') continue;
-    if (/^(?:---|config:|classDef\b|class\b|style\b|themeVariables:)/i.test(trimmed) || /:::[A-Za-z0-9_-]+/.test(trimmed)) {
+    if (!trimmed || (header ? trimmed.startsWith('#') : trimmed.startsWith('%%'))) continue;
+    if (header) {
+      if (trimmed === '---') {
+        header = undefined;
+        bodyStarted = true;
+        continue;
+      }
+      // Only recognize scalar spellings here. WASM checks exact nesting,
+      // bounds and duplicates before applying any option.
+      let allowed = /^(?:title:\s*\S.*|config:|treemap:)$/.test(trimmed);
+      const setting = /^(theme|diagramPadding|valueFormat):\s*(.*?)$/.exec(trimmed);
+      if (setting) {
+        const raw = setting[2]!;
+        const unquoted = /^(["'])(.*)\1$/.exec(raw)?.[2] ?? raw;
+        allowed = setting[1] === 'theme' ? unquoted === 'forest'
+          : setting[1] === 'diagramPadding' ? /^\d+$/.test(raw) && Number(raw) <= 1024
+            : /^(?:\$0,0|\$,?|,|\$?,?\.[0-6][f%])$/.test(unquoted);
+      }
+      if (!allowed) features.push(unsupportedSyntax(
+        'treemap.advanced', line, 'Unsupported Treemap frontmatter option.', 'error',
+      ));
+      continue;
+    }
+    if (!bodyStarted && trimmed === '---') {
+      header = line;
+      continue;
+    }
+    bodyStarted = true;
+    if (/^(?:---|config:|class\b|style\b|themeVariables:)/i.test(trimmed)) {
       features.push(unsupportedSyntax(
-        'treemap.advanced',
-        line,
-        'Treemap classes and styles are not supported yet.',
-        'error',
+        'treemap.advanced', line, 'Treemap configuration belongs in a leading header. General class assignments and inline styles are unsupported.', 'error',
       ));
     }
   }
+  if (header) features.push(unsupportedSyntax(
+    'treemap.advanced', header, 'Treemap frontmatter is missing its closing delimiter.', 'error',
+  ));
   return features;
 }
 
 function detectUnsupportedRadarFeatures(source: string): UnsupportedFeature[] {
   const features: UnsupportedFeature[] = [];
+  let header: SourceLine | undefined;
+  let body = false;
   for (const line of linesWithRanges(source)) {
     const trimmed = line.text.trim();
-    if (!trimmed || trimmed.startsWith('%%') || trimmed === 'radar-beta') continue;
-    // `graticule circle|polygon` and `ticks N` are supported; configuration
-    // blocks, classes, and styles remain unsupported.
-    if (/^(?:---|config:|themeVariables:|classDef\b|class\b|style\b|showLegend\b)/i.test(trimmed) || /:::[A-Za-z0-9_-]+/.test(trimmed)) {
+    if (!trimmed || trimmed.startsWith('%%')) continue;
+    if (!body && trimmed === '---') {
+      if (header) { header = undefined; body = true; }
+      else header = line;
+      continue;
+    }
+    if (header) {
+      if (!trimmed.startsWith('#') && !/^title:\s*\S/.test(trimmed)) {
+        features.push(unsupportedSyntax('radar.advanced', line, 'Radar frontmatter only supports a scalar title.', 'error'));
+      }
+      continue;
+    }
+    body = true;
+    if (/^(?:---|config:|themeVariables:|classDef\b|class\b|style\b)/i.test(trimmed) || /:::[A-Za-z0-9_-]+/.test(trimmed)) {
       features.push(unsupportedSyntax(
-        'radar.advanced',
-        line,
-        'Radar YAML configuration, classes, styles, and showLegend legends are not supported yet.',
-        'error',
+        'radar.advanced', line,
+        'Radar advanced YAML options, classes, and custom styles are not supported yet.', 'error',
       ));
     }
   }
+  if (header) features.push(unsupportedSyntax('radar.advanced', header,
+    'Radar frontmatter is missing its closing delimiter.', 'error'));
   return features;
 }
 
 function detectUnsupportedPacketFeatures(source: string): UnsupportedFeature[] {
   const features: UnsupportedFeature[] = [];
+  let header: SourceLine | undefined;
+  let body = false;
   for (const line of linesWithRanges(source)) {
     const trimmed = line.text.trim();
-    if (!trimmed || trimmed.startsWith('%%') || trimmed === 'packet') continue;
+    if (!trimmed || trimmed.startsWith('%%')) continue;
+    if (!body && trimmed === '---') {
+      if (header) { header = undefined; body = true; }
+      else header = line;
+      continue;
+    }
+    if (header) {
+      // Layout options are interpreted and validated once in the Rust parser.
+      // Keep unknown styles/configurations out of the rendering pipeline.
+      if (!trimmed.startsWith('#') && !/^(title|config|packet|bitOrder|bitsPerRow|showBits|themeVariables|startByteColor):(?:\s|$)/.test(trimmed)) {
+        features.push(unsupportedSyntax('packet.advanced', line,
+          'Packet frontmatter only supports title, config.packet layout, and themeVariables.packet.startByteColor.', 'error'));
+      }
+      continue;
+    }
+    body = true;
     if (/^(?:---|config:|themeVariables:|classDef\b|class\b|style\b)/i.test(trimmed) || /:::[A-Za-z0-9_-]+/.test(trimmed)) {
-      features.push(unsupportedSyntax(
-        'packet.advanced',
-        line,
-        'Packet YAML configuration, classes, and styles are not supported yet.',
-        'error',
-      ));
+      features.push(unsupportedSyntax('packet.advanced', line,
+        'Packet classes, styles, and configuration outside a leading header are not supported.', 'error'));
     }
   }
+  if (header) features.push(unsupportedSyntax('packet.advanced', header,
+    'Packet frontmatter is missing its closing delimiter.', 'error'));
   return features;
 }
 
@@ -1353,8 +1465,8 @@ function detectUnsupportedVennFeatures(source: string): UnsupportedFeature[] {
   return linesWithRanges(source).flatMap(line => {
     const trimmed = line.text.trim();
     if (!trimmed || trimmed.startsWith('%%') || trimmed === 'venn-beta') return [];
-    return /^(?:---|config:|themeVariables:|classDef\b|class\b|style\b|text\b)/i.test(trimmed) || /:::[A-Za-z0-9_-]+/.test(trimmed)
-      ? [unsupportedSyntax('venn.advanced', line, 'Venn styles and text annotations are not supported yet.', 'error')]
+    return /^(?:---|config:|themeVariables:|classDef\b|class\b|style\b)/i.test(trimmed) || /:::[A-Za-z0-9_-]+/.test(trimmed)
+      ? [unsupportedSyntax('venn.advanced', line, 'Venn custom styles and configuration are not supported yet.', 'error')]
       : [];
   });
 }
@@ -1482,6 +1594,7 @@ function partialClass(): DiagramSupportEntry {
 function partialState(): DiagramSupportEntry {
   return { diagramType: 'state', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, 
     { id: 'state.transition', label: 'named states, directed transitions, and labeled transitions', status: 'supported' },
+    { id: 'state.direction', label: 'layout direction directive (TD, TB, BT, LR, RL)', status: 'supported' },
     { id: 'state.pseudostates', label: 'start ([*]) and end ([*]) pseudostates', status: 'supported' },
     { id: 'state.composites', label: 'composite state blocks with flattened inner transitions and state aliases', status: 'supported' },
     { id: 'state.pseudostate-glyphs', label: 'choice diamonds and fork/join bars', status: 'supported' },
@@ -1494,9 +1607,13 @@ function partialState(): DiagramSupportEntry {
 function partialEr(): DiagramSupportEntry {
   return { diagramType: 'er', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, 
     { id: 'er.relationship', label: 'full crow’s-foot cardinality grammar (|o, ||, }o, }| -- .. o|, ||, o{, |{) with labels', status: 'supported' },
-    { id: 'er.attributes', label: 'entity attribute blocks with key markers and comments rendered inside entity boxes', status: 'supported' },
+    { id: 'er.direction', label: 'top-level direction TB, BT, LR or RL', status: 'supported' },
+    { id: 'er.standalone-entities', label: 'standalone identifiers and plain double-quoted Unicode names (also used in attributes and symbol-based relationships)', status: 'supported' },
+    { id: 'er.entity-aliases', label: 'entity declaration aliases with stable relationship IDs', status: 'supported' },
+    { id: 'er.cardinality-aliases', label: 'documented cardinality words with to or optionally to for unquoted IDs', status: 'supported' },
+    { id: 'er.attributes', label: 'entity attribute blocks with plain or quoted names, key markers and comments rendered inside entity boxes', status: 'supported' },
   ], unsupportedSyntax: [
-    { id: 'er.advanced', label: 'custom entity styling and relationship color directives', status: 'unsupported' },
+    { id: 'er.advanced', label: 'Markdown entity formatting, compound ER groups, custom entity styling and relationship color directives', status: 'unsupported' },
   ] };
 }
 
@@ -1511,25 +1628,99 @@ function partialTimeline(): DiagramSupportEntry {
 }
 
 function partialMindmap(): DiagramSupportEntry { return { diagramType: 'mindmap', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'mindmap.indent', label: 'space-indented hierarchy', status: 'supported' }, { id: 'mindmap.shapes', label: 'square, rounded, circle, stadium, cylinder, hexagon, and asymmetric node shapes', status: 'supported' }, { id: 'mindmap.icons', label: 'FontAwesome 4 icons rendered from ::icon() declarations; unknown icons degrade to plain text', status: 'supported' }], unsupportedSyntax: [{ id: 'mindmap.advanced', label: 'markdown strings and icon packs outside FontAwesome 4 (warned, rendered as text)', status: 'unsupported' }] }; }
-function partialRequirement(): DiagramSupportEntry { return { diagramType: 'requirement', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'requirement.block', label: 'typed requirement blocks with id, text, risk, and verification method', status: 'supported' }, { id: 'requirement.relationship', label: 'labeled semantic relationships', status: 'supported' }], unsupportedSyntax: [{ id: 'requirement.advanced', label: 'custom requirement styling and advanced relation syntax', status: 'unsupported' }] }; }
-function partialGitGraph(): DiagramSupportEntry { return { diagramType: 'gitgraph', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'gitgraph.commit', label: 'commits with ids, tags, and types including HIGHLIGHT coloring', status: 'supported' }, { id: 'gitgraph.branch-merge', label: 'branch, checkout, and merge history', status: 'supported' }, { id: 'gitgraph.cherry-pick', label: 'cherry-pick commits across branches', status: 'supported' }], unsupportedSyntax: [{ id: 'gitgraph.advanced', label: 'custom branch ordering and reverse commit rendering', status: 'unsupported' }] }; }
+function detectUnsupportedUsecaseFeatures(source: string): UnsupportedFeature[] {
+  const features: UnsupportedFeature[] = [];
+  let frontmatter = false;
+  for (const line of linesWithRanges(source)) {
+    const value = line.text.trim();
+    if (!value || value.startsWith('%%')) continue;
+    if (!frontmatter && value === '---') { frontmatter = true; continue; }
+    if (!frontmatter || value === '---') break;
+    if (/^usecase\s*:/.test(value) || /^theme:\s*(redux|neo)/i.test(value)) {
+      features.push(unsupportedSyntax('usecase.config', line, 'These values are not supported by the native use case renderer.', 'error'));
+    } else if (/^(?:look|layout)\s*:/.test(value)) {
+      features.push(unsupportedSyntax('usecase.engine-native', line, 'Uses xmermaid native layout and draw style, not the requested Mermaid engine/look.', 'warning'));
+    }
+  }
+  return features;
+}
+
+function partialUsecase(): DiagramSupportEntry {
+  return {
+    diagramType: 'usecase', status: 'partial',
+    supportedSyntax: [
+      { ...HTML_LABEL_LINE_BREAKS },
+      { id: 'usecase.actors-and-cases', label: 'actors and elliptical/rectangular use cases with named or quoted labels', status: 'supported' },
+      { id: 'usecase.business-stereotypes', label: 'normal and hollow actors, business actors and ellipses, and one plain visible stereotype per actor or case', status: 'supported' },
+      { id: 'usecase.boundaries', label: 'flat named system boundaries owning only their enclosed actors and cases', status: 'supported' },
+      { id: 'usecase.associations', label: 'directed, undirected and labelled associations; circle and cross endpoint markers', status: 'supported' },
+      { id: 'usecase.dependencies', label: 'explicit include, extend and generalization with validated endpoint types', status: 'supported' },
+      { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' },
+    ],
+    unsupportedSyntax: [
+      { id: 'usecase.config', label: 'icon metadata, custom styles, rich labels, notes, JSON, package/nested boundaries, or Mermaid theme/layout options', status: 'unsupported' },
+    ],
+  };
+}
+
+function partialRequirement(): DiagramSupportEntry { return { diagramType: 'requirement', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'requirement.block', label: 'typed requirement blocks with id, text, risk, and verification method', status: 'supported' }, { id: 'requirement.relationship', label: 'seven relationship types with forward and reversed syntax', status: 'supported' }, { id: 'requirement.element', label: 'named elements with type and plain-text document references', status: 'supported' }, { id: 'requirement.direction', label: 'TB, BT, LR and RL layout direction', status: 'supported' }, { id: 'requirement.style', label: 'safe requirement and element style/classDef/class, shorthand and default classes', status: 'supported' }], unsupportedSyntax: [{ id: 'requirement.advanced', label: 'arbitrary CSS, rich Markdown text, Mermaid-specific looks and layout engines', status: 'unsupported' }] }; }
+function partialGitGraph(): DiagramSupportEntry { return { diagramType: 'gitgraph', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'gitgraph.chronology', label: 'chronological branch lanes and distinct fork exits, in LR, TB or BT orientation', status: 'supported' }, { id: 'gitgraph.commit', label: 'commits with ids, tags, HIGHLIGHT coloring, and crossed REVERSE markers', status: 'supported' }, { id: 'gitgraph.named-main', label: 'leading config.gitGraph.mainBranchName, isolated to the initial branch', status: 'supported' }, { id: 'gitgraph.same-name-lanes', label: 'explicit repeated display names on different branches; ambiguous bare cherry-pick targets are rejected', status: 'supported' }, { id: 'gitgraph.branch-merge', label: 'branch creation makes that branch current; explicit checkout and two-parent merge history', status: 'supported' }, { id: 'gitgraph.cherry-pick', label: 'cherry-pick across branches; merge picks require an immediate parent, distinct from copied provenance', status: 'supported' }], unsupportedSyntax: [{ id: 'gitgraph.advanced', label: 'custom branch order, hidden branch or commit captions, parallel commits, and arbitrary diagram theme options', status: 'unsupported' }] }; }
 function partialC4(): DiagramSupportEntry { return { diagramType: 'c4', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'c4.element', label: 'people, systems, containers, components, and external elements', status: 'supported' }, { id: 'c4.relationship', label: 'labeled directional relationships', status: 'supported' }, { id: 'c4.relationship-directions', label: 'Rel_Left/Right/Up/Down/Neighbor and BiRel', status: 'supported' }, { id: 'c4.boundaries', label: 'system, container, and enterprise boundaries plus deployment nodes rendered as containers', status: 'supported' }], unsupportedSyntax: [{ id: 'c4.advanced', label: 'custom element styling and relationship index macros', status: 'unsupported' }] }; }
 function partialZenUml(): DiagramSupportEntry { return { diagramType: 'zenuml', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'zenuml.call', label: 'labeled direct calls', status: 'supported' }, { id: 'zenuml.return', label: 'labeled returns', status: 'supported' }, { id: 'zenuml.declarations', label: 'participant and actor declarations', status: 'supported' }, { id: 'zenuml.blocks', label: 'if / else / loop / for / while control blocks with one-line closers, rendered as sequence-style frames', status: 'supported' }, { id: 'zenuml.lifecycle', label: 'create/destroy participant lifecycle with lifeline termination', status: 'supported' }], unsupportedSyntax: [{ id: 'zenuml.advanced', label: 'sequence-style block keywords (alt/opt/par/critical/break/end) and bare return statements', status: 'unsupported' }] }; }
 function partialSankey(): DiagramSupportEntry { return { diagramType: 'sankey', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'sankey.csv', label: 'three-column weighted CSV records', status: 'supported' }, { id: 'sankey.dag', label: 'acyclic weighted flows', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'sankey.invalidCsv', label: 'malformed CSV and non-three-column records', status: 'unsupported' }, { id: 'sankey.invalidValue', label: 'zero, negative, and non-finite weights', status: 'unsupported' }, { id: 'sankey.cycle', label: 'cyclic flow graphs', status: 'unsupported' }, { id: 'sankey.config', label: 'config:/YAML blocks with showValues drawing link values (unknown keys ignored with a warning)', status: 'supported' }, { id: 'sankey.advanced', label: 'custom node styling', status: 'unsupported' }] }; }
-function partialQuadrant(): DiagramSupportEntry { return { diagramType: 'quadrant', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'quadrant.axes', label: 'title, axis labels, and quadrant captions', status: 'supported' }, { id: 'quadrant.points', label: 'normalized [0, 1] coordinate points', status: 'supported' }, { id: 'quadrant.point-styling', label: 'direct radius, color, stroke-color, and stroke-width point styles', status: 'supported' }, { id: 'quadrant.point-links', label: 'point-to-point connectors (A --> B) accepted; endpoints render, connector line not drawn', status: 'supported' }, { id: 'quadrant.classes', label: 'classDef definitions (color or fill) and leading or trailing :::class point references', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'quadrant.advanced', label: 'front-matter configuration and theme variables', status: 'unsupported' }] }; }
-function partialXyChart(): DiagramSupportEntry { return { diagramType: 'xychart', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'xychart.categorical-axis', label: 'categorical x-axis labels (with optional titles) and numeric y-axis ranges', status: 'supported' }, { id: 'xychart.numeric-axis', label: 'numeric x-axis ranges and auto y-axis ranges from data', status: 'supported' }, { id: 'xychart.horizontal', label: 'horizontal XY chart orientation', status: 'supported' }, { id: 'xychart.axis-titles', label: 'quoted or unquoted x/y-axis titles', status: 'supported' }, { id: 'xychart.bar-line-series', label: 'ordered bar and line series', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'xychart.advanced', label: 'front-matter configuration, data labels, named series legends, and theme variables', status: 'unsupported' }] }; }
+function partialQuadrant(): DiagramSupportEntry { return { diagramType: 'quadrant', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'quadrant.axes', label: 'title, axis labels, and quadrant captions', status: 'supported' }, { id: 'quadrant.points', label: 'normalized [0, 1] coordinate points', status: 'supported' }, { id: 'quadrant.point-styling', label: 'direct radius, color, stroke-color, and stroke-width point styles', status: 'supported' }, { id: 'quadrant.point-links', label: 'point-to-point connectors (A --> B) accepted; endpoints render, connector line not drawn', status: 'supported' }, { id: 'quadrant.classes', label: 'classDef definitions (color or fill) and leading or trailing :::class point references', status: 'supported' }, { id: 'quadrant.config', label: 'leading frontmatter for chartWidth and chartHeight (256–2048) and opaque quadrant text fills', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'quadrant.advanced', label: 'other front-matter options and theme variables', status: 'unsupported' }] }; }
+function partialXyChart(): DiagramSupportEntry { return { diagramType: 'xychart', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'xychart.categorical-axis', label: 'categorical x-axis labels (with optional titles) and numeric y-axis ranges', status: 'supported' }, { id: 'xychart.numeric-axis', label: 'numeric x-axis ranges and auto y-axis ranges from data', status: 'supported' }, { id: 'xychart.horizontal', label: 'horizontal XY chart orientation', status: 'supported' }, { id: 'xychart.axis-titles', label: 'quoted or unquoted x/y-axis titles', status: 'supported' }, { id: 'xychart.bar-line-series', label: 'ordered bar/line series, named legends, and quoted line-point annotations', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'xychart.advanced', label: 'front-matter configuration, per-bar annotations, and theme variables', status: 'unsupported' }] }; }
 function partialArchitecture(): DiagramSupportEntry { return { diagramType: 'architecture', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'architecture.service', label: 'services with an optional icon (`cloud`, `database`, `disk`, `internet`, `server` glyphs; other names show `?`), optional icon text, optional title, and `in <group>` membership', status: 'supported' }, { id: 'architecture.relationship', label: 'relationships between services and groups: `--`, `-->`, `<--`, `<-->`, an optional `-[title]` label, and `{group}` ends that attach to the enclosing group border', status: 'supported' }, { id: 'architecture.groups', label: 'group containers rendered as labeled boxes with an optional title icon, nested through `in <parent>`; an empty group is a dashed box', status: 'supported' }, { id: 'architecture.junctions', label: 'junction nodes, including `in <group>` membership', status: 'supported' }, { id: 'architecture.align', label: 'align row/column hints parsed and recorded; the delegated layout does not enforce them (non-blocking warning)', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description; the `title` directive is kept as metadata and not drawn', status: 'supported' }], unsupportedSyntax: [{ id: 'architecture.advanced', label: 'configuration, icon packs beyond the five built-in glyphs, and enforced port sides (lines attach where the layout routes them)', status: 'unsupported' }] }; }
-function partialBlock(): DiagramSupportEntry { return { diagramType: 'block', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'block.grid', label: '`block` flows cells and spaces across lines and wraps at `columns N`; `block-beta` keeps one row per source line', status: 'supported' }, { id: 'block.leafShape', label: 'quoted rounded, stadium, subroutine, cylinder, circle, double circle, diamond and hexagon cells in canonical block grids', status: 'supported' }, { id: 'block.nested', label: 'named and anonymous composite blocks (`block:id["Label"][:span] ... end`), written across lines or inline on one (`block:g A B end`), that own their nested columns, rows, and spans', status: 'supported' }, { id: 'block.relationship', label: 'direct -- and --> relationships between declared blocks at any nesting depth, on their own line or after the cells they name', status: 'supported' }], unsupportedSyntax: [{ id: 'block.advanced', label: 'other arrows, edge labels, other shapes, classes, styles, and configuration', status: 'unsupported' }] }; }
+function partialBlock(): DiagramSupportEntry { return { diagramType: 'block', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'block.grid', label: '`block` flows cells and spaces across lines and wraps at `columns N`; `block-beta` keeps one row per source line', status: 'supported' }, { id: 'block.leafShape', label: 'quoted rounded, stadium, subroutine, cylinder, circle, double circle, diamond and hexagon cells in canonical block grids', status: 'supported' }, { id: 'block.nested', label: 'named and anonymous composite blocks (`block:id["Label"][:span] ... end`), written across lines or inline on one (`block:g A B end`), that own their nested columns, rows, and spans', status: 'supported' }, { id: 'block.relationship', label: 'direct -- and --> relationships between declared blocks at any nesting depth, on their own line or after the cells they name', status: 'supported' }, { id: 'block.edgeCaption', label: 'canonical block quoted captions on --> links (legacy block-beta unchanged)', status: 'supported' }], unsupportedSyntax: [{ id: 'block.advanced', label: 'other arrows, unquoted/legacy edge labels, other shapes, classes, styles, and configuration', status: 'unsupported' }] }; }
 function partialKanban(): DiagramSupportEntry { return { diagramType: 'kanban', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'kanban.columns', label: 'ordered columns with bracketed or bare labels (ASCII or non-ASCII identifiers)', status: 'supported' }, { id: 'kanban.tasks', label: 'space-indented tasks within columns', status: 'supported' }, { id: 'kanban.metadata', label: 'task `@{ }` metadata: ticket on the card label, assigned/priority as a subtitle line (unknown keys ignored with a warning)', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'kanban.advanced', label: 'YAML configuration, ticketBaseUrl, custom styles, and metadata keys beyond `ticket`', status: 'unsupported' }] }; }
-function partialTreemap(): DiagramSupportEntry { return { diagramType: 'treemap', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'treemap.hierarchy', label: 'quoted category hierarchy indented by a consistent space step (depth is relative)', status: 'supported' }, { id: 'treemap.leaf-value', label: 'positive numeric leaf values', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'treemap.advanced', label: 'YAML configuration, classes, and styles', status: 'unsupported' }] }; }
-function partialRadar(): DiagramSupportEntry { return { diagramType: 'radar', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'radar.axes', label: 'three or more named axes', status: 'supported' }, { id: 'radar.curves', label: 'finite numeric curves with matching axis values', status: 'supported' }, { id: 'radar.range', label: 'title and min/max numeric range', status: 'supported' }, { id: 'radar.graticule', label: 'graticule circle or polygon ring shape with ticks count', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'radar.advanced', label: 'YAML configuration, classes, styles, and showLegend legends', status: 'unsupported' }] }; }
-function partialPacket(): DiagramSupportEntry { return { diagramType: 'packet', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'packet.bit-range', label: 'ordered absolute start-end bit ranges', status: 'supported' }, { id: 'packet.sequential-width', label: 'ordered +width bit fields', status: 'supported' }, { id: 'packet.title', label: 'optional packet title', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'packet.advanced', label: 'YAML configuration, classes, and styles', status: 'unsupported' }] }; }
-function partialVenn(): DiagramSupportEntry { return { diagramType: 'venn', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'venn.set', label: 'two or more named sets with optional display labels', status: 'supported' }, { id: 'venn.union', label: 'labeled unions of declared sets', status: 'supported' }, { id: 'venn.title', label: 'optional title', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'venn.advanced', label: 'sizes, text annotations, and custom configuration', status: 'unsupported' }] }; }
+function partialTreemap(): DiagramSupportEntry { return { diagramType: 'treemap', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'treemap.hierarchy', label: 'quoted category hierarchy indented by a consistent space step (depth is relative)', status: 'supported' }, { id: 'treemap.leaf-value', label: 'positive numeric leaf values', status: 'supported' }, { id: 'treemap.style', label: 'per-node :::class and classDef fill, color, stroke, and stroke-width', status: 'supported' }, { id: 'treemap.config', label: 'leading frontmatter with forest palette, constrained outer padding, and selected fixed/currency/percentage value formats', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'treemap.advanced', label: 'other YAML options and unsupported styling directives', status: 'unsupported' }] }; }
+function partialRadar(): DiagramSupportEntry { return { diagramType: 'radar', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'radar.axes', label: 'three or more named axes', status: 'supported' }, { id: 'radar.curves', label: 'finite numeric curves with matching axis values', status: 'supported' }, { id: 'radar.range', label: 'title and min/max numeric range', status: 'supported' }, { id: 'radar.title-header', label: 'leading scalar title frontmatter', status: 'supported' }, { id: 'radar.legend', label: 'visible native series legend with showLegend true/false', status: 'supported' }, { id: 'radar.graticule', label: 'graticule circle or polygon ring shape with ticks count', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'radar.advanced', label: 'advanced YAML settings, classes and custom styles', status: 'unsupported' }] }; }
+function partialPacket(): DiagramSupportEntry { return { diagramType: 'packet', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'packet.bit-range', label: 'single bit or ordered absolute start-end bit ranges', status: 'supported' }, { id: 'packet.sequential-width', label: 'ordered +width bit fields', status: 'supported' }, { id: 'packet.title', label: 'optional packet title in the header or body', status: 'supported' }, { id: 'packet.bit-layout', label: 'bit order, numbers, and integer bits per row (1–128) in config.packet', status: 'supported' }, { id: 'packet.start-color', label: 'one opaque theme color for each segment’s visually leading bit number', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'packet.advanced', label: 'other YAML configuration, classes, and styles', status: 'unsupported' }] }; }
+function partialVenn(): DiagramSupportEntry { return { diagramType: 'venn', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'venn.set', label: 'two or more named sets with optional display labels', status: 'supported' }, { id: 'venn.union', label: 'labeled unions of declared sets', status: 'supported' }, { id: 'venn.weighted-pair', label: 'two explicit positive set sizes and an optional numeric overlap, encoded in relative area', status: 'supported' }, { id: 'venn.region-notes', label: 'indented text notes attached to their set or intersection, with a keyed legend fallback', status: 'supported' }, { id: 'venn.title', label: 'optional title', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'venn.advanced', label: 'weighted layouts for three or more sets, custom styles and configuration', status: 'unsupported' }] }; }
 function partialSwimlanes(): DiagramSupportEntry { return { diagramType: 'swimlanes', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'swimlanes.basic-lanes', label: 'top-level subgraph lanes with optional labels', status: 'supported' }, { id: 'swimlanes.nodes', label: 'square-bracket lane nodes', status: 'supported' }, { id: 'swimlanes.edges', label: 'directed edges with optional pipe labels', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'swimlanes.advanced', label: 'configuration, nested lanes, classes, styles, and advanced shapes', status: 'unsupported' }] }; }
-function partialTreeview(): DiagramSupportEntry { return { diagramType: 'treeview', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'treeview.indent', label: 'space-indented hierarchy beneath tree', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'treeview.advanced', label: 'configuration, styles, icons, and custom shapes', status: 'unsupported' }] }; }
+function partialTreeview(): DiagramSupportEntry { return { diagramType: 'treeview', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'treeview.indent', label: 'space-indented hierarchy beneath tree', status: 'supported' }, { id: 'treeview.directory', label: 'official treeView-beta with indentation or box drawing, filenames, descriptions and built-in highlight', status: 'supported' }, { id: 'treeview.icons', label: 'boolean treeView.showIcons and explicit built-in file/folder/none icons', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'treeview.advanced', label: 'other configuration, custom styles/shapes and external icon packs', status: 'unsupported' }] }; }
 function partialIshikawa(): DiagramSupportEntry { return { diagramType: 'ishikawa', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'ishikawa.indent', label: 'indented effect, categories, and nested causes', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'ishikawa.advanced', label: 'custom styling', status: 'unsupported' }] }; }
 function partialEventModeling(): DiagramSupportEntry { return { diagramType: 'event-modeling', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'event-modeling.timeframe', label: 'ordered tf/timeframe and rf/resetframe entity frames', status: 'supported' }, { id: 'event-modeling.entities', label: 'ui, processor, command, readmodel, and event entity types', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'event-modeling.advanced', label: 'data-block rendering, configuration, classes, and styles', status: 'unsupported' }] }; }
-function partialWardley(): DiagramSupportEntry { return { diagramType: 'wardley', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'wardley.components', label: 'coordinate-based anchor and component declarations', status: 'supported' }, { id: 'wardley.dependencies', label: 'direct dependencies between declared components', status: 'supported' }, { id: 'wardley.title', label: 'optional map title', status: 'supported' }, { id: 'wardley.evolution', label: 'evolve Component target [Label] drawn as a dashed arrow along the evolution axis', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'wardley.advanced', label: 'pipelines, notes, annotations, strategies, decorators, custom stages, configuration, classes, and styles', status: 'unsupported' }] }; }
+function partialRailroad(): DiagramSupportEntry {
+  return { diagramType: 'railroad', status: 'partial',
+    supportedSyntax: [
+      { id: 'railroad.ebnf', label: 'EBNF terminals, rule references, ordered sequences and alternatives', status: 'supported' },
+      { id: 'railroad.quantifier', label: 'postfix ?, + and * on single terminals, references or groups with bypass and return tracks', status: 'supported' },
+      { id: 'railroad.groups', label: 'parenthesized choice, ordered composition and nested groups', status: 'supported' },
+      { id: 'railroad.iso-groups', label: 'ISO square bracket optionals and brace repetitions, including mixed nesting with parenthesized EBNF', status: 'supported' },
+      { id: 'railroad.title', label: 'quoted standalone title', status: 'supported' },
+      { id: 'acc.accessibility', label: 'accessible name and description via accTitle and accDescr', status: 'supported' },
+    ],
+    unsupportedSyntax: [
+      { id: 'railroad.dialect', label: 'ABNF, PEG, constructor notation and advanced EBNF operators', status: 'unsupported' },
+      { id: 'railroad.configuration', label: 'diagram-specific settings and custom styling', status: 'unsupported' },
+    ],
+  };
+}
+
+function detectUnsupportedRailroadFeatures(source: string): UnsupportedFeature[] {
+  const lines = linesWithRanges(source);
+  let frontMatter = false;
+  for (const line of lines) {
+    const text = line.text.trim();
+    if (text === '---') {
+      frontMatter = !frontMatter;
+      continue;
+    }
+    if (frontMatter) {
+      if (/^config\s*:/.test(text)) return [unsupportedSyntax('railroad.configuration', line, 'Railroad configuration is not supported yet.', 'error')];
+      continue;
+    }
+    if (/^railroad(?:-(?:ebnf|abnf|peg))?-beta$/.test(text)) {
+      return text === 'railroad-ebnf-beta' ? [] : [
+        unsupportedSyntax('railroad.dialect', line, 'Only Railroad EBNF is supported; ABNF, PEG and constructor notation are not supported yet.', 'error'),
+      ];
+    }
+  }
+  return [];
+}
+
+function partialWardley(): DiagramSupportEntry { return { diagramType: 'wardley', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'wardley.components', label: 'coordinate-based anchor and component declarations', status: 'supported' }, { id: 'wardley.dependencies', label: 'direct dependencies between declared components', status: 'supported' }, { id: 'wardley.flow-links', label: 'wardley-beta flow direction, dashed dependencies, and plain-text link captions', status: 'supported' }, { id: 'wardley.label-offset', label: 'wardley-beta signed component or anchor caption offsets in drawing units, independent of the authored location', status: 'supported' }, { id: 'wardley.notes', label: 'wardley-beta quoted contextual notes at authored visibility and evolution coordinates', status: 'supported' }, { id: 'wardley.title', label: 'optional map title', status: 'supported' }, { id: 'wardley.evolution', label: 'evolve Component target [Label] drawn as a dashed arrow along the evolution axis', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'wardley.advanced', label: 'pipelines, numbered annotations, strategies, decorators, custom stages, configuration, classes, and styles', status: 'unsupported' }] }; }
 function partialCynefin(): DiagramSupportEntry { return { diagramType: 'cynefin', status: 'partial', supportedSyntax: [{ ...HTML_LABEL_LINE_BREAKS }, { id: 'cynefin.domains', label: 'the five fixed domains with quoted items', status: 'supported' }, { id: 'cynefin.transitions', label: 'directed transitions with optional quoted labels', status: 'supported' }, { id: 'cynefin.title', label: 'optional framework title', status: 'supported' }, { id: 'acc.accessibility', label: 'accTitle and accDescr directives surfaced as the SVG accessible name and description', status: 'supported' }], unsupportedSyntax: [{ id: 'cynefin.advanced', label: 'custom appearance, classes, and styles', status: 'unsupported' }] }; }
 
 function detectUnsupportedSwimlaneFeatures(source: string): UnsupportedFeature[] {
@@ -1544,7 +1735,10 @@ function detectUnsupportedSwimlaneFeatures(source: string): UnsupportedFeature[]
 
 function detectUnsupportedWardleyFeatures(source: string): UnsupportedFeature[] {
   const features: UnsupportedFeature[] = [];
+  const beta = /^\s*wardley-beta\s*$/m.test(source);
   for (const line of linesWithRanges(source)) {
+    // Note text is quoted and strictly parsed, not interpreted as diagram directives.
+    if (beta && /^\s*note(?:\s|$)/.test(line.text)) continue;
     // `evolve Component 0.85 [Label]` is supported (dashed arrow along the
     // evolution axis); pipelines, annotations, strategies, and styling stay
     // unsupported.

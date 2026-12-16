@@ -261,10 +261,20 @@ describe('Front matter and detector alignment', () => {
     expect(() => renderWithConfig(gantt, null)).not.toThrow();
   });
 
-  it('flags radar showLegend as unsupported instead of failing deep in the parser', () => {
-    expect(detectUnsupportedFeatures('radar-beta\n  showLegend true\n  axis a, b, c\n  curve k { 1, 2, 3 }')).toEqual([
-      expect.objectContaining({ id: 'radar.advanced', severity: 'error' }),
-    ]);
+  it('supports Radar title and both legend states without changing the curve', () => {
+    const source = '---\ntitle: Grades\n---\nradar-beta\n  axis a, b, c\n  curve k { 1, 2, 3 }';
+    const show = source + '\n  showLegend true';
+    const hide = source + '\n  showLegend false';
+    expect(detectUnsupportedFeatures(show)).toEqual([]);
+    expect(detectUnsupportedFeatures(hide)).toEqual([]);
+    const shown = (renderWithConfig(show, null) as any).radar;
+    const hidden = (renderWithConfig(hide, null) as any).radar;
+    expect(shown).toMatchObject({ title: 'Grades', show_legend: true });
+    expect(hidden).toMatchObject({ title: 'Grades', show_legend: false });
+    expect(shown.curves).toEqual(hidden.curves);
+    expect(() => parseDsl(source + '\n  showLegend maybe')).toThrow(/true or false/);
+    expect(detectUnsupportedFeatures(source.replace('title: Grades', 'config:\n  theme: base')))
+      .toEqual(expect.arrayContaining([expect.objectContaining({ id: 'radar.advanced', severity: 'error' })]));
   });
 
   it('rejects signed rgb channels consistently with the analyzer', () => {
@@ -287,11 +297,13 @@ describe('init theme directive resolution', () => {
   });
 });
 
-describe('User journey is fully supported', () => {
+describe('User journey preserves scored tasks', () => {
   it('renders journey tasks end-to-end without support warnings', () => {
     const source = 'journey\n  title Checkout\n  section Shop\n    Find product: 5: Buyer';
     expect(analyzeSupport(source)).toMatchObject({ diagramType: 'user-journey', status: 'supported' });
     const layout = renderWithConfig(source, null) as any;
     expect(layout.dimensions.width).toBeGreaterThan(0);
+    expect(layout.pie_title).toBe('Checkout');
+    expect(layout.nodes[0].label_lines).toEqual(['01 · Find product', 'Shop · 5/5', 'Buyer']);
   });
 });

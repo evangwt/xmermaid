@@ -120,7 +120,7 @@ describe('Syntax upgrade real WASM contract', () => {
     expect(start!.shape).toBe('Circle');
     expect(layout.edges[0]).toMatchObject({ from: '__start__', to: 'Idle' });
     expect(layout.edges[1]).toMatchObject({ from: 'Idle', to: 's2', label: 'submit' });
-    expect(layout.edges[2]).toMatchObject({ from: '__start__', to: 'Editing' });
+    expect(layout.edges[2]).toMatchObject({ from: 's2::__start__', to: 'Editing' });
   });
 
   it('parses full ER cardinalities and attribute blocks', () => {

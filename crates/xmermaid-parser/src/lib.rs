@@ -2,9 +2,18 @@ pub mod accessibility;
 pub mod ast;
 pub mod label;
 pub mod error;
+mod gantt_dates;
+pub mod gantt_validation;
 pub mod lexer;
 pub mod parser;
 pub mod token;
+mod treemap_config;
+mod packet_config;
+mod quadrant_config;
+mod gitgraph_config;
+mod config_color;
+mod treeview;
+mod railroad;
 
 pub use accessibility::{take_accessibility_metadata, AccessibilityMetadata};
 pub use ast::*;

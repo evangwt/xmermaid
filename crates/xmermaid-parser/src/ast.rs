@@ -29,9 +29,47 @@ pub enum NodeShape {
     Stadium,
     Subroutine,
     Parallelogram,
+    ParallelogramLeft,
     Trapezoid,
+    TrapezoidTop,
     Asymmetric,
+    LeftNotchedRectangle,
+    DataStore,
+    TextBlock,
+    Card,
+    LinedProcess,
+    DividedProcess,
+    WindowPane,
+    TaggedProcess,
+    Document,
+    LinedDocument,
+    StackedDocument,
+    TaggedDocument,
+    FlippedTriangle,
+    SlopedRectangle,
+    StackedProcess,
+    PaperTape,
+    SmallStart,
+    FramedStop,
+    FilledJunction,
+    CrossedSummary,
+    FlowForkJoin,
+    DelayCap,
+    DirectStorage,
+    LinedDisk,
+    CurvedDisplay,
+    CollateHourglass,
+    BraceLeft,
+    BraceRight,
+    BracePair,
+    LightningBolt,
+    ExtractTriangle,
+    LoopLimit,
+    StoredData,
     Cylinder,
+    HorizontalCylinder,
+    UsecaseActor,
+    UsecaseEllipse,
     /// Fork/join synchronization bar (state diagrams).
     Bar,
 }
@@ -58,6 +96,8 @@ pub struct NodeStyle {
     pub stroke_width: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke_dasharray: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_weight: Option<String>,
 }
 
 impl NodeStyle {
@@ -67,6 +107,7 @@ impl NodeStyle {
             && self.color.is_none()
             && self.stroke_width.is_none()
             && self.stroke_dasharray.is_none()
+            && self.font_weight.is_none()
     }
 }
 
@@ -135,6 +176,9 @@ pub enum EdgeMarker {
     CrowMany,
     /// ER one-or-more: prong plus fork.
     CrowOneOrMore,
+    RequirementContains,
+    RequirementArrow,
+    UsecaseOpen,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -185,13 +229,34 @@ impl Edge {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SubgraphWriteScope {
+    pub start: usize,
+    pub direct: Vec<usize>,
+}
+
+/// Preserve the author's TB/TD spelling, even though both mean top-to-bottom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SubgraphDirection {
+    TD,
+    TB,
+    BT,
+    LR,
+    RL,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Subgraph {
     pub title: Label,
     /// Declared container id (`subgraph one [One]` → `one`), when present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<SubgraphDirection>,
     pub nodes: Vec<String>,
     pub subgraphs: Vec<Subgraph>,
+    // Lexical ownership and order for source writeback, not a layout input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub write_scope: Option<SubgraphWriteScope>,
     /// Icon tile drawn beside the container title.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<Icon>,
@@ -489,6 +554,8 @@ pub enum StateNotePlacement {
 pub struct StateAst {
     pub states: Vec<StateNode>,
     pub transitions: Vec<StateTransition>,
+    #[serde(default)]
+    pub direction: FlowDirection,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<StateNote>,
 }
@@ -508,6 +575,9 @@ pub enum ErCardinality {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ErEntity {
     pub name: Label,
+    /// Optional visible title assigned by an entity declaration; name remains the identity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_label: Option<Label>,
     /// Attribute rows rendered inside the entity box.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attributes: Vec<ErAttribute>,
@@ -526,6 +596,8 @@ pub struct ErAttribute {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ErAst {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<FlowDirection>,
     pub entities: Vec<ErEntity>,
     pub relationships: Vec<ErRelationship>,
 }
@@ -558,11 +630,14 @@ impl Default for GanttTaskState {
 
 /// Start anchor of a Gantt task: an explicit date or the end of one or more
 /// other tasks (`after t1 t2` starts after all listed tasks finish).
+/// Duration-only tasks start after their predecessor in document order.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum GanttStart {
     Date { date: String },
+    Clock { millis: i64 },
     After { task_ids: Vec<String> },
+    Previous,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -570,9 +645,28 @@ pub struct GanttAst {
     #[serde(default, skip_serializing_if = "Label::is_empty")]
     pub title: Label,
     pub tasks: Vec<GanttTask>,
+    /// Calendar-day scale and clock-independent tick format.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub civil_axis_format: Option<String>,
+    /// Precise Unix scale; the empty format chooses an appropriate numeric axis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unix_axis_format: Option<String>,
+    /// Clock-only schedule, independent of a date or the browser time zone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clock_axis_format: Option<String>,
     /// Days excluded from working-time calculations (`excludes weekends, ...`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub excludes: Vec<GanttExclusion>,
+    /// Only affects entries declared by "excludes weekends".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weekend_start: Option<GanttWeekendStart>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GanttWeekendStart {
+    Friday,
+    Saturday,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -596,12 +690,25 @@ pub struct GanttTask {
     pub state: GanttTaskState,
     #[serde(default)]
     pub milestone: bool,
+    /// A timeline annotation; it participates in scheduling but is not a row.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub vertical_marker: bool,
     pub start: GanttStart,
     /// Task length in calendar days; zero for milestones and date-end tasks.
     pub duration_days: f64,
     /// Explicit end date for tasks declared with `start, end` instead of a duration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_date: Option<String>,
+    /// End at the first start among these task IDs, never their finishes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until_task_ids: Option<Vec<String>>,
+    /// Exact instants alongside the backwards-compatible normalized dates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unix_start_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unix_end_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clock_end_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -640,17 +747,59 @@ impl Default for NodeShape {
         Self::Rounded
     }
 }
-#[derive(Debug, Clone, Serialize, Deserialize)] pub struct RequirementAst { pub requirements: Vec<Requirement>, pub relationships: Vec<RequirementRelationship> }
-#[derive(Debug, Clone, Serialize, Deserialize)] pub struct Requirement { pub kind: String, pub name: Label, pub id: Option<String>, pub text: Option<Label>, pub risk: Option<String>, pub verify_method: Option<String> }
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RequirementAst {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<FlowDirection>,
+    pub requirements: Vec<Requirement>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub elements: Vec<RequirementElement>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub styles: std::collections::BTreeMap<String, NodeStyle>,
+    pub relationships: Vec<RequirementRelationship>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RequirementElement {
+    pub name: Label,
+    pub element_type: Option<Label>,
+    pub doc_ref: Option<Label>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)] pub struct Requirement { pub kind: String, pub name: Label, pub id: Option<Label>, pub text: Option<Label>, pub risk: Option<Label>, pub verify_method: Option<Label> }
 #[derive(Debug, Clone, Serialize, Deserialize)] pub struct RequirementRelationship { pub from: String, pub to: String, pub label: Label }
-#[derive(Debug, Clone, Serialize, Deserialize)] pub struct GitGraphAst { pub commits: Vec<GitCommit> }
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub enum GitGraphOrientation {
+    #[default]
+    LR,
+    TB,
+    BT,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GitGraphAst {
+    #[serde(default)]
+    pub orientation: GitGraphOrientation,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub branches: Vec<String>,
+    pub commits: Vec<GitCommit>,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GitCommit {
     pub id: String,
+    /// Present only if the same authored name is used on distinct lanes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_id: Option<String>,
     pub branch: String,
     pub tag: Option<String>,
     pub commit_type: Option<String>,
     pub parents: Vec<String>,
+    /// An explicit merge may have only one available parent on an empty destination.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_merge: bool,
+    /// The copied commit and optional selected merge mainline. Provenance is
+    /// not a second parent in the destination branch's history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cherry_pick: Option<GitCherryPick>,
     /// Display-only label (commit id, branch, and tag) normalized to plain
     /// text with `<br>` line breaks. `id` itself stays raw so identity lookups
     /// (duplicate detection, cherry-pick, parent edges) keep matching the
@@ -658,14 +807,36 @@ pub struct GitCommit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_label: Option<Label>,
 }
+
+impl GitCommit {
+    pub fn authored_id(&self) -> &str {
+        self.display_id.as_deref().unwrap_or(&self.id)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GitCherryPick {
+    pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mainline: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct C4Ast {
     pub diagram_kind: String,
     pub title: Label,
     pub elements: Vec<C4Element>,
     pub relationships: Vec<C4Relationship>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout_rows: Option<C4LayoutRows>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub boundaries: Vec<C4Boundary>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct C4LayoutRows {
+    pub shapes: usize,
+    pub boundaries: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -674,6 +845,13 @@ pub struct C4Element {
     pub id: String,
     pub label: Label,
     pub description: Option<Label>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub technology: Option<Label>,
+    /// Author metadata; tags are not custom visual styles in the pinned dialect.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tags: Option<Label>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<NodeStyle>,
     /// Enclosing boundary or deployment node id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub container: Option<String>,
@@ -684,9 +862,30 @@ pub struct C4Relationship {
     pub from: String,
     pub to: String,
     pub label: Label,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub technology: Option<Label>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<Label>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<C4RelationshipAppearance>,
     /// `BiRel` draws arrowheads on both ends.
     #[serde(default)]
     pub bidirectional: bool,
+    /// Authored endpoints stay in place; the one arrow points to the source.
+    #[serde(default)]
+    pub backward: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct C4RelationshipAppearance {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset_x: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset_y: Option<f64>,
 }
 
 /// A `System_Boundary` / `Container_Boundary` / `Enterprise_Boundary` /
@@ -696,6 +895,10 @@ pub struct C4Boundary {
     pub kind: String,
     pub id: String,
     pub label: Label,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub technology: Option<Label>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<Label>,
     /// Ids of elements declared directly inside.
     #[serde(default)]
     pub elements: Vec<String>,
@@ -740,7 +943,14 @@ pub struct XyChartAst {
     pub series: Vec<XySeries>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct XySeries { pub kind: XySeriesKind, pub values: Vec<f64> }
+pub struct XySeries {
+    pub kind: XySeriesKind,
+    pub values: Vec<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<Label>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub point_labels: Vec<Option<Label>>,
+}
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum XySeriesKind { Bar, Line }
@@ -768,6 +978,18 @@ pub struct QuadrantAst {
     pub y_axis: Option<(String, String)>,
     pub quadrants: [String; 4],
     pub points: Vec<QuadrantPoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<QuadrantOptions>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct QuadrantOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chart_width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chart_height: Option<u32>,
+    #[serde(default)]
+    pub quadrant_text_fills: [Option<String>; 4],
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -935,6 +1157,8 @@ pub struct BlockRelationship {
     pub from: String,
     pub to: String,
     pub arrow_at_target: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<Label>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -965,6 +1189,24 @@ pub struct KanbanTask {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TreemapAst {
     pub nodes: Vec<TreemapNode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<TreemapOptions>,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+pub struct TreemapOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagram_padding: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value_format: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub forest: bool,
+}
+
+impl TreemapOptions {
+    pub fn is_empty(&self) -> bool {
+        self.diagram_padding.is_none() && self.value_format.is_none() && !self.forest
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -972,6 +1214,8 @@ pub struct TreemapNode {
   pub label: Label,
   pub value: Option<f64>,
   pub parent: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub style: Option<NodeStyle>,
 }
 
 /// Graticule ring shape behind the radar web.
@@ -1001,7 +1245,11 @@ pub struct RadarAst {
     /// Number of graticule rings (`ticks N`); defaults to Mermaid's five.
     #[serde(default = "default_radar_ticks")]
     pub ticks: u32,
+    #[serde(default = "default_radar_legend")]
+    pub show_legend: bool,
 }
+
+fn default_radar_legend() -> bool { true }
 
 pub(crate) fn default_radar_ticks() -> u32 {
     5
@@ -1024,6 +1272,19 @@ pub struct RadarCurve {
 pub struct PacketAst {
     pub title: Label,
     pub fields: Vec<PacketField>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<PacketOptions>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PacketOptions {
+    pub bits_per_row: u32,
+    pub descending: bool,
+    pub show_bits: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_byte_color: Option<String>,
+}
+impl Default for PacketOptions {
+    fn default() -> Self { Self { bits_per_row: 32, descending: false, show_bits: true, start_byte_color: None } }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1036,9 +1297,30 @@ pub struct PacketField {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VennAst { pub title: Label, pub sets: Vec<VennSet>, pub unions: Vec<VennUnion> }
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct VennSet { pub id: String, pub label: Label }
+pub struct VennSet {
+    pub id: String,
+    pub label: Label,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<VennAnnotation>,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct VennUnion { pub sets: Vec<String>, pub label: Label }
+pub struct VennUnion {
+    pub sets: Vec<String>,
+    pub label: Label,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<VennAnnotation>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VennAnnotation {
+    pub id: String,
+    pub label: Label,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SwimlaneAst { pub direction: FlowDirection, pub lanes: Vec<Swimlane>, pub nodes: Vec<Node>, pub edges: Vec<Edge> }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1061,6 +1343,15 @@ pub struct WardleyAst {
     /// current position), label optional.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub evolutions: Vec<WardleyEvolution>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<WardleyNote>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WardleyNote {
+    pub text: Label,
+    pub x: f64,
+    pub y: f64,
 }
 
 /// One `evolve` directive. Target visibility stays at the component's y.
@@ -1075,15 +1366,202 @@ pub struct WardleyEvolution {
     pub label: Option<Label>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct WardleyComponent { pub id: String, pub label: Label, pub x: f64, pub y: f64, pub anchor: bool }
+pub struct WardleyComponent {
+    pub id: String,
+    pub label: Label,
+    pub x: f64,
+    pub y: f64,
+    pub anchor: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_offset: Option<WardleyLabelOffset>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct WardleyLabelOffset {
+    pub x: f64,
+    pub y: f64,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct WardleyDependency { pub from: String, pub to: String }
+pub struct WardleyDependency {
+    pub from: String,
+    pub to: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<WardleyLinkKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<Label>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WardleyLinkKind {
+    Dependency,
+    Dashed,
+    Flow,
+    ReverseFlow,
+    BidirectionalFlow,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CynefinAst { pub title: Label, pub domains: Vec<CynefinDomain>, pub transitions: Vec<CynefinTransition> }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CynefinDomain { pub id: String, pub items: Vec<Label> }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CynefinTransition { pub from: String, pub to: String, pub label: Label }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UsecaseAst {
+    pub direction: FlowDirection,
+    pub nodes: Vec<UsecaseNode>,
+    pub boundaries: Vec<UsecaseBoundary>,
+    pub relationships: Vec<UsecaseRelation>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UsecaseNodeKind { Actor, Ellipse, Rectangle }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UsecaseNode {
+    pub id: String,
+    pub label: Label,
+    pub kind: UsecaseNodeKind,
+    pub boundary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adornment: Option<UsecaseAdornment>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct UsecaseAdornment {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hollow: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub business: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stereotype: Option<Label>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UsecaseBoundary { pub id: String, pub label: Label }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UsecaseRelationKind { Association, Include, Extend, Generalization }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UsecaseRelation {
+    pub from: String,
+    pub to: String,
+    pub kind: UsecaseRelationKind,
+    pub label: Option<Label>,
+    pub start_marker: Option<EdgeMarker>,
+    pub end_marker: Option<EdgeMarker>,
+    pub min_length: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DirectoryTreeAst {
+    pub title: Option<Label>,
+    pub rows: Vec<DirectoryTreeRow>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DirectoryTreeIcon { File, Folder, None }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DirectoryTreeRow {
+    pub label: Label,
+    pub parent: Option<usize>,
+    pub directory: bool,
+    pub description: Option<Label>,
+    pub highlight: bool,
+    pub icon: Option<DirectoryTreeIcon>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RailroadAst {
+    pub title: Label,
+    pub rules: Vec<RailroadRule>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RailroadRule {
+    pub name: String,
+    pub alternatives: Vec<Vec<RailroadAtom>>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RailroadAtomKind {
+    Terminal,
+    Reference,
+    Group,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RailroadQuantifier {
+    Optional,
+    OneOrMore,
+    ZeroOrMore,
+}
+
+impl RailroadQuantifier {
+    pub const SIDE_PADDING: usize = 16;
+
+    pub fn bypasses(self) -> bool {
+        matches!(self, Self::Optional | Self::ZeroOrMore)
+    }
+
+    pub fn repeats(self) -> bool {
+        matches!(self, Self::OneOrMore | Self::ZeroOrMore)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RailroadAtom {
+    pub kind: RailroadAtomKind,
+    pub value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantifier: Option<RailroadQuantifier>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alternatives: Vec<Vec<RailroadAtom>>,
+}
+
+impl RailroadAtom {
+    pub const GAP: usize = 16;
+    pub const GROUP_PADDING: usize = 24;
+
+    pub fn side_padding(&self) -> usize {
+        self.quantifier.map_or(0, |_| RailroadQuantifier::SIDE_PADDING)
+    }
+
+    pub fn caption(&self) -> String {
+        if self.value.is_empty() {
+            return "ε".to_string();
+        }
+        let whitespace = self.value.chars().all(char::is_whitespace);
+        self.value.chars().map(|ch| match ch {
+            ' ' if whitespace => '␠',
+            '\t' => '⇥',
+            '\n' | '\r' => '⏎',
+            other => other,
+        }).collect()
+    }
+
+    pub fn track_width(&self) -> usize {
+        if matches!(self.kind, RailroadAtomKind::Group) {
+            return self.alternatives.iter().map(|track| Self::sequence_width(track)).max().unwrap_or(0)
+                + 2 * Self::GROUP_PADDING;
+        }
+        let text = self.caption().chars().map(|ch| if ch.is_ascii() { 9 } else { 14 }).sum::<usize>();
+        (text + 24).max(42)
+    }
+
+    pub fn sequence_width(track: &[Self]) -> usize {
+        track.iter().map(|atom| atom.track_width() + 2 * atom.side_padding()).sum::<usize>()
+            + track.len().saturating_sub(1) * Self::GAP
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
@@ -1099,7 +1577,9 @@ pub enum DiagramAst {
     Timeline(TimelineAst),
     Mindmap(MindmapAst),
     Treeview(MindmapAst),
+    DirectoryTree(DirectoryTreeAst),
     Requirement(RequirementAst),
+    Usecase(UsecaseAst),
     GitGraph(GitGraphAst),
     C4(C4Ast),
     ZenUml(ZenUmlAst),
@@ -1118,6 +1598,7 @@ pub enum DiagramAst {
     EventModeling(EventModelingAst),
     Wardley(WardleyAst),
     Cynefin(CynefinAst),
+    Railroad(RailroadAst),
 }
 
 fn default_sequence_autonumber_start() -> u32 {

@@ -19,7 +19,7 @@ export const DIAGRAM_CATALOG = [
   ['zenuml', /^zenuml\b/],
   ['sankey', /^sankey(?:-beta)?\b/],
   ['xychart', /^xychart(?:-beta)?\b/],
-  ['block', /^block(?:-beta)?\b/],
+  ['block', /^block(?:-beta)?$/],
   ['packet', /^packet\b/],
   ['kanban', /^kanban\b/],
   ['architecture', /^architecture(?:-beta)?\b/],
@@ -30,7 +30,9 @@ export const DIAGRAM_CATALOG = [
   ['ishikawa', /^ishikawa(?:-beta)?\b/],
   ['wardley', /^wardley\b/],
   ['cynefin', /^cynefin\b/],
-  ['treeview', /^tree\b/],
+  ['treeview', /^(?:tree|treeView-beta)$/],
+  ['usecase', /^usecase(?:-beta)?$/],
+  ['railroad', /^railroad(?:-(?:ebnf|abnf|peg))?-beta$/],
 ] as const satisfies readonly (readonly [string, RegExp])[];
 
 export type DiagramType = typeof DIAGRAM_CATALOG[number][0];

@@ -21,7 +21,7 @@ pub fn layout(chart: &RadarAst, config: &LayoutConfig) -> LayoutResult {
         }).collect(),
     }).collect();
 
-    LayoutResult { pie_show_data: false, pie_title: None, subgraph_boxes: Vec::new(),
+    LayoutResult { gantt_timeline: None, pie_show_data: false, pie_title: None, subgraph_boxes: Vec::new(),
         nodes: vec![], edges: vec![],
         dimensions: Dimensions { width: CHART_SIZE + config.padding * 2.0, height: CHART_SIZE + config.padding * 2.0 },
         pie_slices: vec![], xy_chart: None, sankey: None, quadrant_chart: None,
@@ -39,8 +39,9 @@ pub fn layout(chart: &RadarAst, config: &LayoutConfig) -> LayoutResult {
                 RadarGraticule::Polygon => RadarGraticuleShape::Polygon,
             },
             ticks: chart.ticks.max(1),
+            show_legend: chart.show_legend,
         }),
-        packet: None, venn: None, swimlanes: None, sequence: None, ishikawa: None, wardley: None, cynefin: None,
+        packet: None, venn: None, swimlanes: None, sequence: None, ishikawa: None, wardley: None, git_graph: None, directory_tree: None, railroad: None, cynefin: None,
     }
 }
 

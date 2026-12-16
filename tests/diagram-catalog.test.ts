@@ -13,8 +13,15 @@ describe('Mermaid 11.16.0 diagram catalog', () => {
       'user-journey', 'gantt', 'pie', 'quadrant', 'requirement', 'gitgraph',
       'c4', 'mindmap', 'timeline', 'zenuml', 'sankey', 'xychart', 'block',
       'packet', 'kanban', 'architecture', 'radar', 'event-modeling', 'treemap',
-      'venn', 'ishikawa', 'wardley', 'cynefin', 'treeview',
+      'venn', 'ishikawa', 'wardley', 'cynefin', 'treeview', 'usecase', 'railroad',
     ]);
+  });
+
+  it('distinguishes whole Block headers from named nested cells', () => {
+    expect(detectDiagramType('block-beta\ncolumns 2\nA B')).toBe('block');
+    expect(detectDiagramType('block\nA B')).toBe('block');
+    expect(detectDiagramType('block:Group["Order panel"]:2\nA B\nend')).toBe('unknown');
+    expect(detectDiagramType('block-beta-extras\nA B')).toBe('unknown');
   });
 
   it.each([
@@ -38,6 +45,7 @@ describe('Mermaid 11.16.0 diagram catalog', () => {
     ['architecture-beta\nservice api(server)', 'architecture'],
     ['packet\n+16: "Source Port"', 'packet'],
     ['treemap-beta\nroot', 'treemap'],
+    ['usecase-beta\nactor Customer', 'usecase'],
   ])('detects %s as %s', (source, type) => {
     expect(detectDiagramType(source)).toBe(type);
   });

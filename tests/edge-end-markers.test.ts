@@ -57,24 +57,30 @@ describe('edge end markers through the real WASM', () => {
     const edge = svg.querySelector('g.edge')!;
 
     expect(layout.edges[0]).toMatchObject({ from: 'PERSON', to: 'CAR', start_marker: 'crow_one', end_marker: 'crow_many' });
-    const [path, ...markers] = [...edge.children];
-    expect(path.tagName.toLowerCase()).toBe('path');
-    // One prong for "exactly one", three for "many".
-    const lines = markers.filter(marker => marker.tagName.toLowerCase() === 'line');
-    expect(lines).toHaveLength(4);
-
+    expect(edge.firstElementChild?.localName).toBe('path');
     const person = rightEdgeOf(layout, 'PERSON');
     const car = leftEdgeOf(layout, 'CAR');
-    const at = (point: { x: number; y: number }) => lines.filter(line =>
-      Math.abs(number(line.getAttribute('x1')) - point.x) < 1e-6
-      && Math.abs(number(line.getAttribute('y1')) - point.y) < 1e-6);
-    const onPerson = at(person);
-    const onCar = at(car);
-    expect(onPerson).toHaveLength(1);
-    expect(onCar).toHaveLength(3);
-    // Each glyph opens along the line, away from its own entity.
-    for (const line of onPerson) expect(number(line.getAttribute('x2'))).toBeGreaterThan(person.x);
-    for (const line of onCar) expect(number(line.getAttribute('x2'))).toBeLessThan(car.x);
+    const sourceGlyph = edge.querySelector('[data-er-end="source"]')!;
+    const targetGlyph = edge.querySelector('[data-er-end="target"]')!;
+    expect(number(sourceGlyph.getAttribute('data-center-x'))).toBeCloseTo(person.x, 6);
+    expect(number(sourceGlyph.getAttribute('data-center-y'))).toBeCloseTo(person.y, 6);
+    expect(number(targetGlyph.getAttribute('data-center-x'))).toBeCloseTo(car.x, 6);
+    expect(number(targetGlyph.getAttribute('data-center-y'))).toBeCloseTo(car.y, 6);
+    const bars = [...sourceGlyph.querySelectorAll('[data-er-symbol="bar"]')];
+    expect(bars).toHaveLength(2);
+    for (const bar of bars) {
+      expect(number(bar.getAttribute('x1'))).toBeGreaterThan(person.x);
+      expect(number(bar.getAttribute('x1'))).toBeCloseTo(number(bar.getAttribute('x2')), 6);
+      expect(Math.abs(number(bar.getAttribute('y1')) - number(bar.getAttribute('y2')))).toBeGreaterThan(0);
+    }
+    const circle = targetGlyph.querySelector('circle')!;
+    const forks = [...targetGlyph.querySelectorAll('[data-er-symbol="fork"] > line')];
+    expect(forks).toHaveLength(3);
+    for (const prong of forks) {
+      expect(number(prong.getAttribute('x1'))).toBeLessThan(number(prong.getAttribute('x2')));
+      expect(number(prong.getAttribute('x2'))).toBeLessThan(car.x);
+      expect(number(circle.getAttribute('cx'))).toBeLessThan(number(prong.getAttribute('x1')));
+    }
   });
 
   it('draws the start marker of a flowchart arrow on its source node', async () => {

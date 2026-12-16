@@ -234,9 +234,9 @@ describe('support matrix production contract', () => {
       'flowchart.edgeId',
     ]));
     expect(flowchart?.supportedSyntax.map(item => item.id)).toContain('flowchart.fontAwesomeLabel');
-    expect(matrix.entries).toHaveLength(30);
+    expect(matrix.entries).toHaveLength(32);
     expect(matrix.entries.find(item => item.diagramType === 'sequence')?.status).toBe('partial');
-    expect(matrix.entries.filter(item => !['flowchart', 'swimlanes', 'treeview', 'ishikawa', 'event-modeling', 'wardley', 'cynefin', 'sequence', 'class', 'state', 'er', 'user-journey', 'gantt', 'pie', 'quadrant', 'mindmap', 'timeline', 'requirement', 'gitgraph', 'c4', 'zenuml', 'sankey', 'xychart', 'architecture', 'block', 'packet', 'kanban', 'treemap', 'radar', 'venn'].includes(item.diagramType)).every(item => item.status === 'planned')).toBe(true);
+    expect(matrix.entries.filter(item => !['flowchart', 'swimlanes', 'treeview', 'ishikawa', 'event-modeling', 'wardley', 'cynefin', 'sequence', 'class', 'state', 'er', 'user-journey', 'gantt', 'pie', 'quadrant', 'mindmap', 'timeline', 'requirement', 'gitgraph', 'c4', 'zenuml', 'sankey', 'xychart', 'architecture', 'block', 'packet', 'kanban', 'treemap', 'radar', 'venn', 'usecase', 'railroad'].includes(item.diagramType)).every(item => item.status === 'planned')).toBe(true);
   });
 
   it('reports flowchart, sequence, Sankey, and Quadrant sources as partial while planned diagrams stay explicit', () => {
@@ -525,6 +525,16 @@ describe('support matrix production contract', () => {
     });
   });
 
+  it('warns if GitGraph explicitly requests parallel instead of temporal placement', () => {
+    const diagram = (enabled: string) =>
+      `---\nconfig:\n  gitGraph:\n    parallelCommits: ${enabled}\n---\ngitGraph LR:\n  commit\n  commit`;
+    expect(analyzeSupport(diagram('true')).unsupportedFeatures).toEqual([
+      expect.objectContaining({ id: 'gitgraph.parallel-ignored', severity: 'warning',
+        range: expect.objectContaining({ startLine: 4 }) }),
+    ]);
+    expect(analyzeSupport(diagram('false')).unsupportedFeatures).toEqual([]);
+  });
+
   it('reports basic C4 elements and relationships as partial instead of planned', () => {
     expect(analyzeSupport('C4Context\n  Person(customer, "Customer")\n  System(banking, "Internet Banking")\n  Rel(customer, banking, "Uses")')).toMatchObject({
       diagramType: 'c4', status: 'partial', unsupportedFeatures: [],
@@ -614,16 +624,29 @@ describe('support matrix production contract', () => {
     ]);
   });
 
-  it('blocks Treemap styling and configuration that the native subset cannot render', () => {
-    expect(analyzeSupport('treemap-beta\n---\nconfig:\n  padding: 8\n"Category A":::accent\n    "Item A1": 10\nclassDef accent fill:#7c3aed')).toMatchObject({
-      diagramType: 'treemap',
-      status: 'partial',
+
+  it('supports documented Treemap classes but rejects arbitrary styling and body configuration', () => {
+    expect(analyzeSupport('treemap-beta\n"Category A":::accent\n    "Item A1": 10\nclassDef accent fill:#7c3aed')).toMatchObject({
+      diagramType: 'treemap', status: 'partial', unsupportedFeatures: [],
+    });
+    expect(analyzeSupport('treemap-beta\n---\nconfig:\n  padding: 8\n"Category A"\n  "Leaf": 10\nstyle Leaf fill:red')).toMatchObject({
+      diagramType: 'treemap', status: 'partial',
       unsupportedFeatures: expect.arrayContaining([
         expect.objectContaining({ id: 'treemap.advanced', severity: 'error', range: expect.objectContaining({ startLine: 2 }) }),
-        expect.objectContaining({ id: 'treemap.advanced', severity: 'error', range: expect.objectContaining({ startLine: 5 }) }),
         expect.objectContaining({ id: 'treemap.advanced', severity: 'error', range: expect.objectContaining({ startLine: 7 }) }),
       ]),
     });
+  });
+
+  it('admits only scalar supported Treemap options in a leading header', () => {
+    const suffix = '\n---\ntreemap-beta\n"Section"\n  "A": 0.35';
+    for (const source of ["theme: 'forest'", "treemap:\n    diagramPadding: 200", "treemap:\n    valueFormat: '$.1%'"]) {
+      expect(analyzeSupport('---\nconfig:\n  ' + source + suffix).unsupportedFeatures).toEqual([]);
+    }
+    for (const source of ["theme: custom", "themeCSS: url(about:blank)", "treemap:\n    diagramPadding: 1025", "treemap:\n    valueFormat: .9%"]) {
+      expect(analyzeSupport('---\nconfig:\n  ' + source + suffix).unsupportedFeatures)
+        .toEqual(expect.arrayContaining([expect.objectContaining({ id: 'treemap.advanced', severity: 'error' })]));
+    }
   });
 
   it('supports Radar graticule shapes while blocking configuration', () => {
@@ -916,6 +939,7 @@ const SUPPORT_RENDER_SAMPLES: Record<string, string> = {
 
   // state
   'state::state.transition': 'stateDiagram-v2\n  Idle --> Running : start',
+  'state::state.direction': 'stateDiagram-v2\n  direction LR\n  Idle --> Running : start',
   'state::state.pseudostates': 'stateDiagram-v2\n  [*] --> A\n  A --> [*]',
   'state::state.composites': 'stateDiagram-v2\n  state Composite {\n    [*] --> X\n    X --> [*]\n  }',
   'state::state.pseudostate-glyphs': 'stateDiagram-v2\n  state c <<choice>>\n  A --> c\n  c --> B',
@@ -923,6 +947,10 @@ const SUPPORT_RENDER_SAMPLES: Record<string, string> = {
 
   // er
   'er::er.relationship': 'erDiagram\n  A ||--o{ B : has',
+  'er::er.direction': 'erDiagram\n  direction TB\n  A ||--o{ B : has',
+  'er::er.standalone-entities': 'erDiagram\n  "This ❤ Unicode"\n  WAREHOUSE',
+  'er::er.entity-aliases': 'erDiagram\n  p[Person]\n  a["Customer Account"]\n  p ||--o| a : has',
+  'er::er.cardinality-aliases': 'erDiagram\n  A 1 optionally to zero or more B : has',
   'er::er.attributes': 'erDiagram\n  A {\n    string id PK\n  }\n  A ||--|| B : r',
 
   // user-journey
@@ -937,12 +965,17 @@ const SUPPORT_RENDER_SAMPLES: Record<string, string> = {
 
   // gantt
   'gantt::gantt.dated-task': 'gantt\n  section S\n    Task :done, 2024-01-01, 30d',
+  'gantt::gantt.civil-axis': 'gantt\n  axisFormat %m/%d\n  A :2024-02-28, 1d\n  B :2024-02-29, 2d',
   'gantt::gantt.states': 'gantt\n  section S\n    A :done, 2024-01-01, 3d\n    B :active, 2024-01-05, 3d\n    C :crit, 2024-01-10, 3d',
   'gantt::gantt.milestones': 'gantt\n  section S\n    Release :milestone, 2024-02-01, 0d',
   'gantt::gantt.dependencies': 'gantt\n  section S\n    A :2024-01-01, 3d\n    B :after A, 2d',
-  'gantt::gantt.date-format': 'gantt\n  dateFormat YYYY-MM-DD\n  section S\n    Task :2024-01-01, 3d',
+  'gantt::gantt.until': 'gantt\n  Hold :2024-01-01, until later early\n  Early :early, 2024-01-03, 1d\n  Later :later, 2024-01-09, 1d',
+  'gantt::gantt.date-format': 'gantt\n  dateFormat DD.MM.YYYY\n  excludes 2024-02-29\n  A :a, 28.02.2024, 3d\n  B :after a, 1d',
+  'gantt::gantt.vertical': 'gantt\n  dateFormat HH:mm\n  Start :vert, start, 17:30, 2m\n  Work :after start, 3m',
+  'gantt::gantt.clock': 'gantt\n  dateFormat HH:mm\n  axisFormat %H:%M\n  Ready :milestone, r, 17:49, 2m\n  Launch :l, after r, 10m',
   'gantt::gantt.unix-date-format': 'gantt\n  dateFormat X\n  section S\n    Task :1700000000, 3d',
   'gantt::gantt.multi-dependency': 'gantt\n  section S\n    A :2024-01-01, 3d\n    B :2024-01-01, 3d\n    C :after A B, 2d',
+  'gantt::gantt.weekend': 'gantt\n  excludes weekends\n  weekend friday\n  A :a, 2024-07-04, 1d\n  B :after a, 2d',
   'gantt::gantt.excludes': 'gantt\n  excludes weekends\n  section S\n    Task :2024-01-01, 10d',
   'gantt::acc.accessibility': 'gantt\n  accTitle: T\n  accDescr: D\n  section S\n    Task :2024-01-01, 3d',
   'gantt::theme.init-directive': '%%{init: {\'theme\':\'dark\'}}%%\ngantt\n  section S\n    Task :2024-01-01, 3d',
@@ -959,11 +992,26 @@ const SUPPORT_RENDER_SAMPLES: Record<string, string> = {
   'mindmap::mindmap.shapes': 'mindmap\n  root((M))\n    A[Square]\n    B(Rounded)\n    C((Circle))',
   'mindmap::mindmap.icons': 'mindmap\n  root((M))\n    ::icon(fa fa-book) Docs',
 
+  // Use case: native subset.
+  'usecase::labels.htmlSanitized': 'usecase-beta\n  Browse("Browse<br>catalogue")',
+  'usecase::usecase.actors-and-cases': 'usecase-beta\n  actor Member("Club member")\n  Borrow("Borrow book")\n  History[History]',
+  'usecase::usecase.business-stereotypes': 'usecase-beta\nactor Broker@{ type: hollow, business: true } <<Employee>>\nQuote("Prepare quote")@{ business: true } <<Core>>\nArchive[Archive] <<Record>>\nBroker --> Quote\nQuote --> Archive',
+  'usecase::usecase.boundaries': 'usecase-beta\n  systemBoundary Library\n    Borrow("Borrow book")\n  end',
+  'usecase::usecase.associations': 'usecase-beta\n  actor Member\n  Borrow\n  Member -- "asks for" --> Borrow',
+  'usecase::usecase.dependencies': 'usecase-beta\n  Borrow\n  Confirm\n  Borrow ..> : include Confirm',
+  'usecase::acc.accessibility': 'usecase-beta\n  accTitle: Booking\n  accDescr: User books a room\n  actor Visitor\n  Book\n  Visitor --> Book',
+
   // requirement
   'requirement::requirement.block': 'requirementDiagram\n  requirement R {\n    id: 1\n    text: hi\n  }',
   'requirement::requirement.relationship': 'requirementDiagram\n  requirement A {\n    id: 1\n    text: a\n  }\n  requirement B {\n    id: 2\n    text: b\n  }\n  A - contains -> B',
+  'requirement::requirement.element': 'requirementDiagram\n  element TestBench {\n    type: simulation\n    docRef: docs/bench.md\n  }',
+  'requirement::requirement.direction': 'requirementDiagram\n  direction RL\n  requirement Spec {\n    id: 1\n  }\n  element Bench {\n    type: simulation\n  }\n  Spec <- verifies - Bench',
+  'requirement::requirement.style': 'requirementDiagram\n  element TestBench:::urgent {\n    type: simulation\n  }\n  classDef urgent font-weight:bold,stroke-width:2px\n  style TestBench fill:#ffa,stroke:#333',
 
   // gitgraph
+  'gitgraph::gitgraph.chronology': 'gitGraph BT:\n  commit id: "base"\n  branch feature\n  commit id: "work"\n  checkout main\n  merge feature id: "release"',
+  'gitgraph::gitgraph.named-main': '---\nconfig:\n  gitGraph:\n    mainBranchName: Trunk\n---\ngitGraph\ncommit\ncheckout Trunk',
+  'gitgraph::gitgraph.same-name-lanes': 'gitGraph\ncommit id:Root\nbranch left\ncommit id:Label\ncheckout main\ncommit id:Label',
   'gitgraph::gitgraph.commit': 'gitGraph\n  commit id: "v1" tag: "v1.0"',
   'gitgraph::gitgraph.branch-merge': 'gitGraph\n  commit id: "v1"\n  branch dev\n  checkout dev\n  commit id: "w"\n  checkout main\n  merge dev',
   'gitgraph::gitgraph.cherry-pick': 'gitGraph\n  commit id: "a"\n  branch d\n  checkout d\n  commit id: "b"\n  checkout main\n  cherry-pick id: "b"',
@@ -987,6 +1035,7 @@ const SUPPORT_RENDER_SAMPLES: Record<string, string> = {
   'sankey::acc.accessibility': 'sankey\n  accTitle: T\n  accDescr: D\nA,B,10\nB,C,5',
 
   // quadrant
+  'quadrant::quadrant.config': '---\nconfig:\n  quadrantChart:\n    chartWidth: 400\n    chartHeight: 400\n  themeVariables:\n    quadrant1TextFill: "ff0000"\n---\nquadrantChart\n  quadrant-1 Plan',
   'quadrant::quadrant.axes': 'quadrantChart\n  title T\n  x-axis a --> b\n  y-axis c --> d\n  quadrant-1 Q1\n  A: [0.3, 0.6]',
   'quadrant::quadrant.points': 'quadrantChart\n  A: [0.3, 0.6]',
   'quadrant::quadrant.point-styling': 'quadrantChart\n  A: [0.3, 0.6] radius: 10, color: #f00',
@@ -1015,6 +1064,7 @@ const SUPPORT_RENDER_SAMPLES: Record<string, string> = {
   'block::block.leafShape': 'block\n  columns 2\n  job("Start") db[("Inventory")] choose{"Valid?"} done((("Done")))',
   'block::block.nested': 'block-beta\n  columns 2\n  block:group["Group"]:2\n    columns 2\n    A B\n  end\n  block:inner X end\n  C\n  group --> C',
   'block::block.relationship': 'block-beta\n  A\n  B\n  A --> B\n  A--B',
+  'block::block.edgeCaption': 'block\n  A space:2 B\n  A-- "X" -->B',
 
   // kanban
   'kanban::kanban.columns': 'kanban\n  done[A]\n    t1[Task]',
@@ -1025,16 +1075,31 @@ const SUPPORT_RENDER_SAMPLES: Record<string, string> = {
   // treemap
   'treemap::treemap.hierarchy': 'treemap-beta\n"Root"\n    "Child": 10',
   'treemap::treemap.leaf-value': 'treemap-beta\n"Root"\n    "Child": 10',
+  'treemap::treemap.config': `---
+config:
+  theme: forest
+  treemap:
+    diagramPadding: 200
+    valueFormat: '$.1%'
+---
+treemap-beta
+"Group"
+    "Child": 0.35`,
+  'treemap::treemap.style': 'treemap-beta\n"Root":::hot\n    "Child": 10:::hot\nclassDef hot fill:#f96,stroke:#333,stroke-width:2px;',
   'treemap::acc.accessibility': 'treemap-beta\n  accTitle: T\n  accDescr: D\n"Root"\n    "Child": 10',
 
   // radar
   'radar::radar.axes': 'radar-beta\n  axis a, b, c\n  curve x{1, 2, 3}',
   'radar::radar.curves': 'radar-beta\n  axis a, b, c\n  curve x{1, 2, 3}',
   'radar::radar.range': 'radar-beta\n  axis a, b, c\n  curve x{1, 2, 3}\n  min 0\n  max 5',
+  'radar::radar.title-header': '---\ntitle: Grades\n---\nradar-beta\n  axis a, b, c\n  curve x{1, 2, 3}',
+  'radar::radar.legend': 'radar-beta\n  axis a, b, c\n  curve x{1, 2, 3}\n  showLegend false',
   'radar::radar.graticule': 'radar-beta\n  axis a, b, c\n  curve x{1, 2, 3}\n  graticule circle\n  ticks 4',
   'radar::acc.accessibility': 'radar-beta\n  accTitle: T\n  accDescr: D\n  axis a, b, c\n  curve x{1, 2, 3}',
 
   // packet
+  'packet::packet.start-color': '---\nconfig:\n  packet:\n    showBits: true\n  themeVariables:\n    packet:\n      startByteColor: red\n---\npacket\n0-7: "Data"',
+  'packet::packet.bit-layout': '---\nconfig:\n  packet:\n    bitsPerRow: 8\n    bitOrder: descending\n    showBits: true\n---\npacket\n0: "On"\n1-7: "Data"',
   'packet::packet.bit-range': 'packet\n  64-127: "Payload"',
   'packet::packet.sequential-width': 'packet\n  +8: "A"',
   'packet::packet.title': 'packet\n  title T\n  +8: "A"',
@@ -1043,7 +1108,9 @@ const SUPPORT_RENDER_SAMPLES: Record<string, string> = {
   // venn
   'venn::venn.set': 'venn-beta\n  set A\n  set B',
   'venn::venn.union': 'venn-beta\n  set A\n  set B\n  union A,B["AB"]',
+  'venn::venn.weighted-pair': 'venn-beta\n  set A["Alpha"]:20\n  set B["Beta"]:12\n  union A,B["AB"]:3',
   'venn::venn.title': 'venn-beta\n  title "T"\n  set A\n  set B',
+  'venn::venn.region-notes': 'venn-beta\n  set A\n    text N["Inside A"]\n  set B\n  union A,B["Both"]\n    text X["Shared"]',
   'venn::acc.accessibility': 'venn-beta\n  accTitle: T\n  accDescr: D\n  set A\n  set B',
 
   // swimlanes
@@ -1054,6 +1121,8 @@ const SUPPORT_RENDER_SAMPLES: Record<string, string> = {
 
   // treeview
   'treeview::treeview.indent': 'tree\n  Root\n    Child',
+  'treeview::treeview.directory': 'treeView-beta\n├── src/\n│   └── index.ts :::highlight ## entry\n└── README.md',
+  'treeview::treeview.icons': '---\nconfig:\n  treeView:\n    showIcons: true\n---\ntreeView-beta\n  src/\n    index.ts icon(none)',
   'treeview::acc.accessibility': 'tree\n  accTitle: T\n  accDescr: D\n  Root\n    Child',
 
   // ishikawa
@@ -1065,8 +1134,18 @@ const SUPPORT_RENDER_SAMPLES: Record<string, string> = {
   'event-modeling::event-modeling.entities': 'eventmodeling\n  tf 01 ui A\n  tf 02 cmd B\n  tf 03 evt C',
   'event-modeling::acc.accessibility': 'eventmodeling\n  accTitle: T\n  accDescr: D\n  tf 01 ui A',
 
+  // railroad
+  'railroad::railroad.ebnf': 'railroad-ebnf-beta\nsymbol = "+" | "-" ;\nword = symbol , "ok" ;',
+  'railroad::railroad.quantifier': 'railroad-ebnf-beta\nr = sign? digit+ "!"* ;',
+  'railroad::railroad.groups': 'railroad-ebnf-beta\nr = token ( ("+" | "-") token )* ;',
+  'railroad::railroad.iso-groups': 'railroad-ebnf-beta\narray = "[" [ item { "," , item } ] "]" ;',
+  'railroad::railroad.title': 'railroad-ebnf-beta\ntitle "Signs"\nsign = "+" | "-" ;',
+  'railroad::acc.accessibility': 'railroad-ebnf-beta\naccTitle: Signs\naccDescr: plus or minus\nsign = "+" | "-" ;',
   // wardley
   'wardley::wardley.components': 'wardley-beta\nanchor A [0.9, 0.8]\ncomponent B [0.5, 0.5]',
+  'wardley::wardley.notes': 'wardley-beta\ncomponent A [0.6,0.7]\nnote "Decision" [0.65,0.55]',
+  'wardley::wardley.label-offset': 'wardley-beta\ncomponent A [0.6,0.7] label [-50,10]',
+  'wardley::wardley.flow-links': "wardley-beta\ncomponent A [0.85, .20]\ncomponent B [.40, .75]\nA +'review'<> B",
   'wardley::wardley.dependencies': 'wardley-beta\nanchor A [0.9, 0.8]\ncomponent B [0.5, 0.5]\nA -> B',
   'wardley::wardley.title': 'wardley-beta\ntitle T\nanchor A [0.9, 0.8]',
   'wardley::acc.accessibility': 'wardley-beta\n  accTitle: T\n  accDescr: D\nanchor A [0.9, 0.8]',

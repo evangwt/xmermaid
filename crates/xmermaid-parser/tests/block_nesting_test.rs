@@ -374,3 +374,35 @@ fn canonical_caption_delimiters_survive_nested_grids_spans_and_links() {
     assert_eq!(ast.relationships[0].to, "dc");
     assert!(ast.relationships[0].arrow_at_target);
 }
+
+#[test]
+fn canonical_block_carries_quoted_text_on_its_declared_arrow() {
+    let ast = block(concat!(
+        "block\ncolumns 3\nA space B\n",
+        "A-- \"退回后核对原单\" -->B\n",
+        "B -- \"反向：文本里的 --> 不是箭头\" --> A\n",
+        "A--\"退回后核对原单\"-->B\n",
+        "A --> B",
+    ));
+    let edges = serde_json::to_value(&ast.relationships).unwrap();
+    assert_eq!(edges, serde_json::json!([
+        {"from":"A","to":"B","arrow_at_target":true,"label":"退回后核对原单"},
+        {"from":"B","to":"A","arrow_at_target":true,"label":"反向：文本里的 --> 不是箭头"},
+        {"from":"A","to":"B","arrow_at_target":true,"label":"退回后核对原单"},
+        {"from":"A","to":"B","arrow_at_target":true},
+    ]));
+}
+
+#[test]
+fn canonical_block_rejects_bad_or_undeclared_labeled_edges() {
+    for source in [
+        "block\nA B\nA -- \"未关闭 -->B",
+        "block\nA B\nA -- \"\" -->B",
+        "block\nA B\nA -- \"只有空格之外才是标签\" -- B",
+        "block\nA B\nA -- \"误目标\" -->C",
+        "block\nA B\nA -- \"链式\" -->B --> A",
+        "block-beta\nA B\nA-- \"无需改变旧语法\" -->B",
+    ] {
+        assert!(parse(source).is_err(), "{source}");
+    }
+}

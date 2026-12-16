@@ -1,4 +1,12 @@
 import type { Point, Bounds, CurveStyle, ArrowStyle, NodeShape } from '../types';
+import { isPaperShape, paperPort } from './paper-document';
+import { isWorkshopPolygon, workshopPolygon, tapePort } from './workshop-shapes';
+import { isDeviceShape, devicePort } from './device-shapes';
+import { boltOutline } from './annotation-symbols';
+
+function isFlowCircleSymbol(shape: NodeShape | undefined): boolean {
+  return shape === 'SmallStart' || shape === 'FramedStop' || shape === 'FilledJunction' || shape === 'CrossedSummary';
+}
 
 function sameCoordinate(a: number, b: number): boolean {
   return Math.abs(a - b) < 1e-6;
@@ -97,17 +105,40 @@ export function truncateAtBounds(
   gap: number,
   shape?: NodeShape,
 ): Point {
+  if (isFlowCircleSymbol(shape)) return truncateAtCircle(from, to, bounds, gap);
+  if (shape === 'LightningBolt') return truncateAtPolygon(from, to, boltOutline(bounds), gap);
+  if (isWorkshopPolygon(shape)) {
+    const points = workshopPolygon(bounds, shape);
+    if (shape !== 'CollateHourglass') return truncateAtPolygon(from, to, points, gap);
+    const hit = truncateAtPolygon(from, to, points, 0);
+    const dx = from.x - to.x, dy = from.y - to.y, length = Math.hypot(dx, dy);
+    return length ? { x: hit.x + dx * gap / length, y: hit.y + dy * gap / length } : hit;
+  }
+  if (isPaperShape(shape) || isDeviceShape(shape) || shape === 'PaperTape') {
+    const outer = truncateAtBounds(from, to, bounds, 0);
+    const hit = shape === 'PaperTape' ? tapePort(bounds, to, outer)
+      : isDeviceShape(shape) ? devicePort(bounds, shape, to, outer) : paperPort(bounds, shape, to, outer);
+    const dx = from.x - to.x, dy = from.y - to.y, length = Math.hypot(dx, dy);
+    return length ? { x: hit.x + dx * gap / length, y: hit.y + dy * gap / length } : hit;
+  }
   switch (shape) {
     case 'Diamond':
       return truncateAtDiamond(from, to, bounds, gap);
     case 'Circle':
       return truncateAtCircle(from, to, bounds, gap);
+    case 'UsecaseEllipse':
+      return truncateAtEllipse(from, to, bounds, gap);
     case 'Hexagon':
       return truncateAtHexagon(from, to, bounds, gap);
     case 'Parallelogram':
       return truncateAtParallelogram(from, to, bounds, gap);
     case 'Trapezoid':
       return truncateAtTrapezoid(from, to, bounds, gap);
+    case 'ParallelogramLeft':
+    case 'TrapezoidTop':
+    case 'LeftNotchedRectangle':
+    case 'Card':
+      return truncateAtPolygon(from, to, flowOutlinePolygon(bounds, shape), gap);
     case 'Stadium':
       return truncateAtStadium(from, to, bounds, gap);
     default:
@@ -171,7 +202,27 @@ export function truncateAtBounds(
     return { x: to.x, y: to.y };
   }
 
-  // Find intersection on original bounds
+  // A horizontal queue uses a rectangle with elliptical end caps.
+  if (shape === 'HorizontalCylinder' && bounds.width > 0 && bounds.height > 0) {
+    const cap = bounds.width * .09;
+    const cx = bounds.x + bounds.width / 2;
+    const cy = bounds.y + bounds.height / 2;
+    const spine = bounds.width / 2 - cap;
+    const inside = (t: number) => {
+      const u = Math.max(0, Math.abs(to.x + t * dx - cx) - spine) / cap;
+      const v = (to.y + t * dy - cy) / (bounds.height / 2);
+      return u * u + v * v <= 1;
+    };
+    if (inside(0) && !inside(tMax)) {
+      let near = 0, far = tMax;
+      for (let i = 0; i < 24; i++) {
+        const test = (near + far) / 2;
+        if (inside(test)) near = test;
+        else far = test;
+      }
+      tMax = near;
+    }
+  }
   const hitX = to.x + tMax * dx;
   const hitY = to.y + tMax * dy;
 
@@ -253,6 +304,21 @@ function truncateAtDiamond(
   return truncateAtPolygon(from, to, vertices, gap);
 }
 
+function truncateAtEllipse(from: Point, to: Point, bounds: Bounds, gap: number): Point {
+  const width = bounds.width / 2, height = bounds.height / 2;
+  const cx = bounds.x + width, cy = bounds.y + height;
+  const dx = from.x - to.x, dy = from.y - to.y;
+  const ux = dx / width, uy = dy / height;
+  const x = (to.x - cx) / width, y = (to.y - cy) / height;
+  const a = ux * ux + uy * uy, b = x * ux + y * uy, c = x * x + y * y - 1;
+  const disc = b * b - a * c;
+  if (!a || disc < 0) return to;
+  const t = (-b + Math.sqrt(disc)) / a;
+  if (t <= 0) return to;
+  const length = Math.hypot(dx, dy);
+  return { x: to.x + dx * (t + gap / length), y: to.y + dy * (t + gap / length) };
+}
+
 /**
  * Truncate at a circle boundary.
  */
@@ -300,6 +366,50 @@ function truncateAtCircle(
     x: hitX + (dx / len) * gap,
     y: hitY + (dy / len) * gap,
   };
+}
+
+/** The same polygon supplies painted points and edge intersections. */
+export function flowOutlinePolygon(bounds: Bounds, shape: 'ParallelogramLeft' | 'TrapezoidTop' | 'LeftNotchedRectangle' | 'Card'): Point[] {
+  const { x, y, width, height } = bounds;
+  if (shape === 'Card') {
+    const cut = 12;
+    return [
+      { x: x + cut, y }, { x: x + width, y }, { x: x + width, y: y + height },
+      { x, y: y + height }, { x, y: y + cut },
+    ];
+  }
+  if (shape === 'LeftNotchedRectangle') {
+    return [
+      { x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height },
+      { x: x + leftNotchDepth(bounds), y: y + height / 2 },
+    ];
+  }
+  const inset = width * .15;
+  return [
+    { x, y },
+    { x: shape === 'ParallelogramLeft' ? x + width - inset : x + width, y },
+    { x: shape === 'ParallelogramLeft' ? x + width : x + width - inset, y: y + height },
+    { x: x + inset, y: y + height },
+  ];
+}
+
+export function leftNotchDepth(bounds: Bounds): number {
+  return Math.min(bounds.width, bounds.height) * .25;
+}
+
+export function flowOutlinePort(bounds: Bounds, shape: NodeShape | undefined, boxPort: Point): Point {
+  if (shape === 'LightningBolt') return truncateAtPolygon(boxPort,
+    { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }, boltOutline(bounds), 0);
+  if (isDeviceShape(shape)) return devicePort(bounds,shape,{x:bounds.x+bounds.width/2,y:bounds.y+bounds.height/2},boxPort);
+  if (isFlowCircleSymbol(shape)) return truncateAtCircle(boxPort, {x:bounds.x+bounds.width/2,y:bounds.y+bounds.height/2},bounds,0);
+  if (isWorkshopPolygon(shape) || shape === 'PaperTape') {
+    const center = {x:bounds.x+bounds.width/2,y:bounds.y+bounds.height/2};
+    return shape === 'PaperTape' ? tapePort(bounds, center, boxPort) : truncateAtPolygon(boxPort, center, workshopPolygon(bounds, shape), 0);
+  }
+  if (isPaperShape(shape)) return paperPort(bounds, shape, { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }, boxPort);
+  if (shape !== 'ParallelogramLeft' && shape !== 'TrapezoidTop' && shape !== 'LeftNotchedRectangle' && shape !== 'Card') return boxPort;
+  const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+  return truncateAtPolygon(boxPort, center, flowOutlinePolygon(bounds, shape), 0);
 }
 
 /**

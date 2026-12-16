@@ -19,21 +19,35 @@ pub fn layout(chart: &XyChartAst, config: &LayoutConfig) -> LayoutResult {
     } else {
         chart.x_labels.len() as f64
     };
+    let top_axis_title = if chart.horizontal {
+        chart.x_title.as_str()
+    } else {
+        chart.y_title.as_str()
+    };
+    let plot_left = if top_axis_title.is_empty() {
+        PLOT_LEFT
+    } else {
+        let estimated = top_axis_title.chars().map(|ch| if ch.is_ascii() { 7.4 } else { 13.0 }).sum::<f64>() + 18.0;
+        PLOT_LEFT.max((estimated - config.padding).min(140.0))
+    };
     let inner_width =
-        MIN_CHART_WIDTH.max(category_count as f64 * CATEGORY_WIDTH + PLOT_LEFT + PLOT_RIGHT);
+        MIN_CHART_WIDTH.max(category_count as f64 * CATEGORY_WIDTH + plot_left + PLOT_RIGHT);
     let inner_height = if chart.horizontal {
         (MIN_CHART_HEIGHT).max(category_count * CATEGORY_WIDTH * 0.62)
     } else {
         MIN_CHART_HEIGHT
     };
+    let named = chart.series.iter().filter(|s| s.name.is_some()).count();
+    let legend_height = named.div_ceil(3) as f64 * 26.0;
+    let title_height = if chart.title.is_empty() { 0.0 } else { 28.0 };
     let dimensions = Dimensions {
         width: inner_width + config.padding * 2.0,
-        height: inner_height + config.padding * 2.0,
+        height: inner_height + config.padding * 2.0 + legend_height + title_height,
     };
     let plot = Bounds {
-        x: config.padding + PLOT_LEFT,
-        y: config.padding + PLOT_TOP,
-        width: inner_width - PLOT_LEFT - PLOT_RIGHT,
+        x: config.padding + plot_left,
+        y: config.padding + PLOT_TOP + legend_height + title_height,
+        width: inner_width - plot_left - PLOT_RIGHT,
         height: inner_height - PLOT_TOP - PLOT_BOTTOM,
     };
     let category_width = if chart.horizontal {
@@ -99,6 +113,8 @@ pub fn layout(chart: &XyChartAst, config: &LayoutConfig) -> LayoutResult {
                         .collect();
                     XyChartSeries {
                         kind,
+                        name: source.name.clone(),
+                        point_labels: vec![],
                         bars,
                         points: vec![],
                     }
@@ -125,6 +141,8 @@ pub fn layout(chart: &XyChartAst, config: &LayoutConfig) -> LayoutResult {
                         .collect();
                     XyChartSeries {
                         kind,
+                        name: source.name.clone(),
+                        point_labels: source.point_labels.clone(),
                         bars: vec![],
                         points,
                     }
@@ -139,7 +157,7 @@ pub fn layout(chart: &XyChartAst, config: &LayoutConfig) -> LayoutResult {
     } else {
         Vec::new()
     };
-    LayoutResult { pie_show_data: false, pie_title: None, subgraph_boxes: Vec::new(),
+    LayoutResult { gantt_timeline: None, pie_show_data: false, pie_title: None, subgraph_boxes: Vec::new(),
         nodes: vec![],
         edges: vec![],
         dimensions,
@@ -163,7 +181,7 @@ pub fn layout(chart: &XyChartAst, config: &LayoutConfig) -> LayoutResult {
         sankey: None,
         quadrant_chart: None,
         block_diagram: None,
-        kanban_board: None, treemap: None, radar: None, packet: None, venn: None, swimlanes: None, sequence: None, ishikawa: None, wardley: None, cynefin: None,
+        kanban_board: None, treemap: None, radar: None, packet: None, venn: None, swimlanes: None, sequence: None, ishikawa: None, wardley: None, git_graph: None, directory_tree: None, railroad: None, cynefin: None,
     }
 }
 

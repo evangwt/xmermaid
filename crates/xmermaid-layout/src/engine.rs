@@ -14,7 +14,8 @@ use xmermaid_parser::Label;
 /// Returns a default empty `LayoutResult` for unsupported diagram types.
 pub fn compute_layout(ast: &DiagramAst, config: &LayoutConfig) -> LayoutResult {
     match ast {
-        DiagramAst::Flowchart(fc) => flowchart::layout(fc, config),
+        DiagramAst::Flowchart(fc) => flowchart::layout_compound(fc, config),
+        DiagramAst::Usecase(chart) => crate::usecase::layout(chart, config),
         DiagramAst::Sequence(sequence) => sequence::layout(sequence, config),
         DiagramAst::Class(class) => {
             let class_ast_styles = &class.styles;
@@ -132,10 +133,12 @@ pub fn compute_layout(ast: &DiagramAst, config: &LayoutConfig) -> LayoutResult {
                     .namespaces
                     .iter()
                     .map(|namespace| xmermaid_parser::ast::Subgraph {
+                        direction: None,
                         title: Label::sanitize(&namespace.id),
                         id: Some(namespace.id.clone()),
                         nodes: namespace.classes.clone(),
                         subgraphs: vec![],
+                        write_scope: None,
                         icon: None,
                     })
                     .collect(),
@@ -148,14 +151,26 @@ pub fn compute_layout(ast: &DiagramAst, config: &LayoutConfig) -> LayoutResult {
                 xmermaid_parser::ast::FlowDirection::LR => crate::types::FlowDirection::LR,
                 xmermaid_parser::ast::FlowDirection::RL => crate::types::FlowDirection::RL,
             };
-            flowchart::layout(&flowchart_ast, &class_config)
+            flowchart::layout_compound(&flowchart_ast, &class_config)
         }
         DiagramAst::State(state) => {
+            let has_children = |composite_id: &str| {
+                state
+                    .states
+                    .iter()
+                    .any(|child| child.parent.as_deref() == Some(composite_id))
+            };
+            let parent_of: std::collections::HashMap<&str, &str> = state
+                .states
+                .iter()
+                .filter_map(|item| item.parent.as_deref().map(|parent| (item.id.as_str(), parent)))
+                .collect();
             let flowchart_ast = xmermaid_parser::ast::FlowchartAst {
-                direction: xmermaid_parser::ast::FlowDirection::LR,
+                direction: state.direction.clone(),
                 nodes: state
                     .states
                     .iter()
+                    .filter(|candidate| !(candidate.composite && has_children(&candidate.id)))
                     .map(|state| {
                         let shape = match state.pseudostate {
                             Some(xmermaid_parser::ast::StatePseudostate::Start) => xmermaid_parser::ast::NodeShape::Circle,
@@ -164,10 +179,15 @@ pub fn compute_layout(ast: &DiagramAst, config: &LayoutConfig) -> LayoutResult {
                             Some(xmermaid_parser::ast::StatePseudostate::Fork) | Some(xmermaid_parser::ast::StatePseudostate::Join) => xmermaid_parser::ast::NodeShape::Bar,
                             None => xmermaid_parser::ast::NodeShape::Rounded,
                         };
-                        let label = state.label.clone()
-                            .or_else(|| (!state.composite
-                                && !matches!(state.pseudostate, Some(xmermaid_parser::ast::StatePseudostate::Fork | xmermaid_parser::ast::StatePseudostate::Join)))
-                                .then(|| Label::sanitize(&state.id)));
+                        let label = match state.pseudostate {
+                            Some(
+                                xmermaid_parser::ast::StatePseudostate::Start
+                                | xmermaid_parser::ast::StatePseudostate::End
+                                | xmermaid_parser::ast::StatePseudostate::Fork
+                                | xmermaid_parser::ast::StatePseudostate::Join,
+                            ) => Some(Label::sanitize("")),
+                            _ => state.label.clone().or_else(|| Some(Label::sanitize(&state.id))),
+                        };
                         xmermaid_parser::ast::Node { id: state.id.clone(), label, shape, classes: vec![], styles: vec![], style: None, icon: None }
                     })
                     .chain(state.notes.iter().map(|note| {
@@ -198,8 +218,9 @@ pub fn compute_layout(ast: &DiagramAst, config: &LayoutConfig) -> LayoutResult {
                 subgraphs: state
                     .states
                     .iter()
-                    .filter(|candidate| candidate.composite)
+                    .filter(|candidate| candidate.composite && has_children(&candidate.id))
                     .map(|composite| xmermaid_parser::ast::Subgraph {
+                        direction: None,
                         title: composite.label.clone().unwrap_or_else(|| Label::sanitize(&composite.id)),
                         id: Some(composite.id.clone()),
                         nodes: state
@@ -207,15 +228,29 @@ pub fn compute_layout(ast: &DiagramAst, config: &LayoutConfig) -> LayoutResult {
                             .iter()
                             .filter(|child| child.parent.as_deref() == Some(composite.id.as_str()))
                             .map(|child| child.id.clone())
+                            .chain(
+                                state
+                                    .notes
+                                    .iter()
+                                    .filter(|note| parent_of.get(note.target.as_str()).copied() == Some(composite.id.as_str()))
+                                    .map(|note| format!("__note__{}", note.target))
+                            )
                             .collect(),
                         subgraphs: vec![],
+                        write_scope: None,
                         icon: None,
                     })
                     .collect(),
                 link_styles: Vec::new(),
             };
-            let mut state_config = config.clone(); state_config.direction = crate::types::FlowDirection::LR;
-            flowchart::layout(&flowchart_ast, &state_config)
+            let mut state_config = config.clone();
+            state_config.direction = match state.direction.clone() {
+                xmermaid_parser::ast::FlowDirection::TD => crate::types::FlowDirection::TB,
+                xmermaid_parser::ast::FlowDirection::BT => crate::types::FlowDirection::BT,
+                xmermaid_parser::ast::FlowDirection::LR => crate::types::FlowDirection::LR,
+                xmermaid_parser::ast::FlowDirection::RL => crate::types::FlowDirection::RL,
+            };
+            flowchart::layout_compound_state(&flowchart_ast, &state_config)
         }
         DiagramAst::Er(er) => {
             let crow_marker = |cardinality: &xmermaid_parser::ast::ErCardinality| match cardinality {
@@ -230,13 +265,15 @@ pub fn compute_layout(ast: &DiagramAst, config: &LayoutConfig) -> LayoutResult {
                 xmermaid_parser::ast::ErCardinality::ZeroOrMore => "0..*",
                 xmermaid_parser::ast::ErCardinality::OneOrMore => "1..*",
             };
+            use xmermaid_parser::ast::FlowDirection;
+            let direction = er.direction.clone().unwrap_or(FlowDirection::LR);
             let flowchart_ast = xmermaid_parser::ast::FlowchartAst {
-                direction: xmermaid_parser::ast::FlowDirection::LR,
+                direction: direction.clone(),
                 nodes: er
                     .entities
                     .iter()
                     .map(|entity| {
-                        let mut label_lines: Vec<Label> = vec![entity.name.clone()];
+                        let mut label_lines: Vec<Label> = vec![entity.display_label.as_ref().unwrap_or(&entity.name).clone()];
                         for attribute in &entity.attributes {
                             let mut line = Label::join(&[attribute.kind.clone(), attribute.name.clone()], " ");
                             if !attribute.keys.is_empty() {
@@ -287,7 +324,12 @@ pub fn compute_layout(ast: &DiagramAst, config: &LayoutConfig) -> LayoutResult {
                 subgraphs: vec![], link_styles: Vec::new(),
             };
             let mut er_config = config.clone();
-            er_config.direction = crate::types::FlowDirection::LR;
+            er_config.direction = match direction {
+                FlowDirection::TD => crate::types::FlowDirection::TB,
+                FlowDirection::BT => crate::types::FlowDirection::BT,
+                FlowDirection::LR => crate::types::FlowDirection::LR,
+                FlowDirection::RL => crate::types::FlowDirection::RL,
+            };
             flowchart::layout(&flowchart_ast, &er_config)
         }
         DiagramAst::Gantt(gantt_ast) => gantt::layout(gantt_ast, config),
@@ -299,7 +341,7 @@ pub fn compute_layout(ast: &DiagramAst, config: &LayoutConfig) -> LayoutResult {
             let ast = architecture_flowchart(architecture);
             let mut cfg = config.clone();
             cfg.direction = crate::types::FlowDirection::LR;
-            let mut layout = flowchart::layout(&ast, &cfg);
+            let mut layout = flowchart::layout_compound(&ast, &cfg);
             // The layout keeps one edge per relationship, in order.
             for (edge, relationship) in layout.edges.iter_mut().zip(&architecture.relationships) {
                 edge.source_group = relationship.from_group;
@@ -318,11 +360,105 @@ pub fn compute_layout(ast: &DiagramAst, config: &LayoutConfig) -> LayoutResult {
         DiagramAst::EventModeling(event_modeling) => crate::event_modeling::layout(event_modeling, config),
         DiagramAst::Wardley(wardley) => crate::wardley::layout(wardley, config),
         DiagramAst::Cynefin(cynefin) => crate::cynefin::layout(cynefin, config),
-        DiagramAst::UserJourney(journey) => {
-            let ast = xmermaid_parser::ast::FlowchartAst { direction: xmermaid_parser::ast::FlowDirection::LR, nodes: journey.tasks.iter().enumerate().map(|(index, task)| xmermaid_parser::ast::Node { id: format!("journey-{}", index), label: Some(Label::join(&[Label::join(&[task.section.clone(), task.label.clone()], " · "), Label::sanitize(&format!("{}/5", task.score))], "\n")), shape: xmermaid_parser::ast::NodeShape::Rounded, classes: vec![], styles: vec![], style: None, icon: None }).collect(), edges: (1..journey.tasks.len()).map(|index| xmermaid_parser::ast::Edge { from: format!("journey-{}", index - 1), to: format!("journey-{}", index), style: xmermaid_parser::ast::EdgeStyle::Arrow, label: None, min_length: 1, start_marker: None, end_marker: None }).collect(), subgraphs: vec![], link_styles: Vec::new() }; let mut cfg = config.clone(); cfg.direction = crate::types::FlowDirection::LR; flowchart::layout(&ast, &cfg)
-        }
+        DiagramAst::Railroad(railroad) => crate::railroad::layout(railroad, config),
+        DiagramAst::UserJourney(journey) => crate::journey::layout(journey, config),
         DiagramAst::Timeline(timeline) => {
-            let ast = xmermaid_parser::ast::FlowchartAst { direction: xmermaid_parser::ast::FlowDirection::TD, nodes: timeline.entries.iter().enumerate().map(|(index, entry)| xmermaid_parser::ast::Node { id: format!("timeline-{}", index), label: Some(Label::join(&[entry.period.clone(), Label::join(&entry.events, " · ")], "\n")), shape: xmermaid_parser::ast::NodeShape::Rounded, classes: vec![], styles: vec![], style: None, icon: None }).collect(), edges: (1..timeline.entries.len()).map(|index| xmermaid_parser::ast::Edge { from: format!("timeline-{}", index - 1), to: format!("timeline-{}", index), style: xmermaid_parser::ast::EdgeStyle::Arrow, label: None, min_length: 1, start_marker: None, end_marker: None }).collect(), subgraphs: vec![], link_styles: Vec::new() }; let mut cfg = config.clone(); cfg.direction = crate::types::FlowDirection::TB; flowchart::layout(&ast, &cfg)
+            let mut subgraphs: Vec<xmermaid_parser::ast::Subgraph> = Vec::new();
+            for (index, entry) in timeline.entries.iter().enumerate() {
+                if entry.section.is_empty() {
+                    continue;
+                }
+                let node_id = format!("timeline-{}", index);
+                if let Some(last) = subgraphs.last_mut() {
+                    if last.title.as_str() == entry.section.as_str() {
+                        last.nodes.push(node_id);
+                        continue;
+                    }
+                }
+                subgraphs.push(xmermaid_parser::ast::Subgraph {
+                    id: Some(format!("timeline-section-{}", subgraphs.len())),
+                    title: entry.section.clone(),
+                    nodes: vec![node_id],
+                    direction: None,
+                    subgraphs: Vec::new(),
+                    write_scope: None,
+                    icon: None,
+                });
+            }
+            let has_sections = !subgraphs.is_empty();
+            let ast = xmermaid_parser::ast::FlowchartAst {
+                direction: xmermaid_parser::ast::FlowDirection::TD,
+                nodes: timeline
+                    .entries
+                    .iter()
+                    .enumerate()
+                    .map(|(index, entry)| xmermaid_parser::ast::Node {
+                        id: format!("timeline-{}", index),
+                        label: Some(Label::join(
+                            &[entry.period.clone(), Label::join(&entry.events, " · ")],
+                            "\n",
+                        )),
+                        shape: xmermaid_parser::ast::NodeShape::Rounded,
+                        classes: vec![],
+                        styles: vec![],
+                        style: None,
+                        icon: None,
+                    })
+                    .collect(),
+                edges: (1..timeline.entries.len())
+                    .map(|index| xmermaid_parser::ast::Edge {
+                        from: format!("timeline-{}", index - 1),
+                        to: format!("timeline-{}", index),
+                        style: xmermaid_parser::ast::EdgeStyle::Arrow,
+                        label: None,
+                        min_length: 1,
+                        start_marker: None,
+                        end_marker: None,
+                    })
+                    .collect(),
+                subgraphs,
+                link_styles: Vec::new(),
+            };
+            let mut cfg = config.clone();
+            cfg.direction = crate::types::FlowDirection::TB;
+            let mut layout = if has_sections {
+                flowchart::layout_compound(&ast, &cfg)
+            } else {
+                flowchart::layout(&ast, &cfg)
+            };
+            if !timeline.title.is_empty() {
+                const TITLE_OFFSET_Y: f64 = 34.0;
+                for node in &mut layout.nodes {
+                    node.center.y += TITLE_OFFSET_Y;
+                    node.bounds.y += TITLE_OFFSET_Y;
+                }
+                for edge in &mut layout.edges {
+                    for pt in &mut edge.waypoints {
+                        pt.y += TITLE_OFFSET_Y;
+                    }
+                    if let Some(pt) = &mut edge.label_position {
+                        pt.y += TITLE_OFFSET_Y;
+                    }
+                    if let Some(pt) = &mut edge.source_boundary {
+                        pt.y += TITLE_OFFSET_Y;
+                    }
+                    if let Some(pt) = &mut edge.target_boundary {
+                        pt.y += TITLE_OFFSET_Y;
+                    }
+                    if let Some(pt) = &mut edge.path_end {
+                        pt.y += TITLE_OFFSET_Y;
+                    }
+                    if let Some(pt) = &mut edge.label_anchor {
+                        pt.y += TITLE_OFFSET_Y;
+                    }
+                }
+                for sg in &mut layout.subgraph_boxes {
+                    sg.bounds.y += TITLE_OFFSET_Y;
+                }
+                layout.dimensions.height += TITLE_OFFSET_Y;
+                layout.pie_title = Some(timeline.title.clone());
+            }
+            layout
         }
         DiagramAst::Mindmap(mindmap) => {
             let ast = xmermaid_parser::ast::FlowchartAst { direction: xmermaid_parser::ast::FlowDirection::LR, nodes: mindmap.nodes.iter().map(|node| xmermaid_parser::ast::Node { id: node.id.clone(), label: Some(match &node.icon {
@@ -330,68 +466,34 @@ pub fn compute_layout(ast: &DiagramAst, config: &LayoutConfig) -> LayoutResult {
                             None => node.label.clone(),
                         }), shape: node.shape.clone(), classes: vec![], styles: vec![], style: None, icon: None }).collect(), edges: mindmap.nodes.iter().filter_map(|node| node.parent.as_ref().map(|parent| xmermaid_parser::ast::Edge { from: parent.clone(), to: node.id.clone(), style: xmermaid_parser::ast::EdgeStyle::Arrow, label: None, min_length: 1, start_marker: None, end_marker: None })).collect(), subgraphs: vec![], link_styles: Vec::new() }; let mut cfg = config.clone(); cfg.direction = crate::types::FlowDirection::LR; flowchart::layout_tree(&ast, &cfg)
         }
+        DiagramAst::DirectoryTree(tree) => crate::directory_tree::layout(tree),
         DiagramAst::Treeview(tree) => {
             let ast = xmermaid_parser::ast::FlowchartAst { direction: xmermaid_parser::ast::FlowDirection::LR, nodes: tree.nodes.iter().map(|node| xmermaid_parser::ast::Node { id: node.id.clone(), label: Some(node.label.clone()), shape: xmermaid_parser::ast::NodeShape::Rounded, classes: vec![], styles: vec![], style: None, icon: None }).collect(), edges: tree.nodes.iter().filter_map(|node| node.parent.as_ref().map(|parent| xmermaid_parser::ast::Edge { from: parent.clone(), to: node.id.clone(), style: xmermaid_parser::ast::EdgeStyle::Arrow, label: None, min_length: 1, start_marker: None, end_marker: None })).collect(), subgraphs: vec![], link_styles: Vec::new() }; let mut cfg = config.clone(); cfg.direction = crate::types::FlowDirection::LR; flowchart::layout_tree(&ast, &cfg)
         }
-        DiagramAst::Requirement(requirements) => {
-            let ast = xmermaid_parser::ast::FlowchartAst {
-                direction: xmermaid_parser::ast::FlowDirection::LR,
-                nodes: requirements.requirements.iter().map(|requirement| {
-                    let label = requirement.text.as_ref()
-                        .map(|text| Label::join(&[requirement.name.clone(), text.clone()], "\n"))
-                        .unwrap_or_else(|| requirement.name.clone());
-                    xmermaid_parser::ast::Node {
-                        id: requirement.name.as_str().to_string(), label: Some(label),
-                        shape: if requirement.kind == "requirement" { xmermaid_parser::ast::NodeShape::Rect } else { xmermaid_parser::ast::NodeShape::Rounded },
-                        classes: vec![], styles: vec![], style: None, icon: None,
-                    }
-                }).collect(),
-                edges: requirements.relationships.iter().map(|relationship| xmermaid_parser::ast::Edge {
-                    from: relationship.from.clone(), to: relationship.to.clone(), style: xmermaid_parser::ast::EdgeStyle::Arrow,
-                    label: Some(relationship.label.clone()), min_length: 1, start_marker: None, end_marker: None }).collect(),
-                subgraphs: vec![], link_styles: Vec::new(),
-            };
-            let mut cfg = config.clone();
-            cfg.direction = crate::types::FlowDirection::LR;
-            flowchart::layout(&ast, &cfg)
-        }
-        DiagramAst::GitGraph(gitgraph) => {
-            let ast = xmermaid_parser::ast::FlowchartAst {
-                direction: xmermaid_parser::ast::FlowDirection::LR,
-                nodes: gitgraph.commits.iter().map(|commit| {
-                    let style = (commit.commit_type.as_deref() == Some("HIGHLIGHT")).then(|| xmermaid_parser::ast::NodeStyle {
-                        fill: Some("#fbbf24".to_string()),
-                        ..xmermaid_parser::ast::NodeStyle::default()
-                    });
-                    // Prefer the parser-normalized display label (id/branch/tag
-                    // with `<br>` line breaks); fall back to the raw fields for
-                    // ASTs built without it.
-                    let label = commit.display_label.clone().unwrap_or_else(|| {
-                        let tag = commit.tag.as_ref().map(|tag| format!("\n{}", tag)).unwrap_or_default();
-                        Label::sanitize(&format!("{}\n{}{}", commit.id, commit.branch, tag))
-                    });
-                    xmermaid_parser::ast::Node {
-                        id: commit.id.clone(), label: Some(label),
-                        shape: xmermaid_parser::ast::NodeShape::Circle, classes: vec![], styles: vec![], style, icon: None,
-                    }
-                }).collect(),
-                edges: gitgraph.commits.iter().flat_map(|commit| commit.parents.iter().map(move |parent| xmermaid_parser::ast::Edge {
-                    from: parent.clone(), to: commit.id.clone(), style: xmermaid_parser::ast::EdgeStyle::Arrow, label: None, min_length: 1, start_marker: None, end_marker: None })).collect(),
-                subgraphs: vec![], link_styles: Vec::new(),
-            };
-            let mut cfg = config.clone();
-            cfg.direction = crate::types::FlowDirection::LR;
-            flowchart::layout(&ast, &cfg)
-        }
+        DiagramAst::Requirement(requirements) => requirement_layout(requirements, config),
+        DiagramAst::GitGraph(gitgraph) => crate::gitgraph::layout(gitgraph, config),
         DiagramAst::C4(c4) => {
+            fn c4_label(name: &Label, technology: Option<&Label>, description: Option<&Label>, separator: &str) -> Label {
+                let mut lines = vec![name.clone()];
+                if let Some(technology) = technology {
+                    lines.push(Label::join(&[Label::sanitize("["), technology.clone(), Label::sanitize("]")], ""));
+                }
+                if let Some(description) = description { lines.push(description.clone()); }
+                Label::join(&lines, separator)
+            }
             fn c4_subgraphs(boundaries: &[xmermaid_parser::ast::C4Boundary]) -> Vec<xmermaid_parser::ast::Subgraph> {
                 boundaries
                     .iter()
                     .map(|boundary| xmermaid_parser::ast::Subgraph {
-                        title: boundary.label.clone(),
+                        direction: None,
+                        title: {
+                            let heading = c4_label(&boundary.label, boundary.technology.as_ref(), None, " · ");
+                            boundary.description.as_ref().map(|desc| Label::join(&[heading.clone(), desc.clone()], "\n")).unwrap_or(heading)
+                        },
                         id: Some(boundary.id.clone()),
                         nodes: boundary.elements.clone(),
                         subgraphs: c4_subgraphs(&boundary.boundaries),
+                        write_scope: None,
                         icon: None,
                     })
                     .collect()
@@ -399,22 +501,87 @@ pub fn compute_layout(ast: &DiagramAst, config: &LayoutConfig) -> LayoutResult {
             let ast = xmermaid_parser::ast::FlowchartAst {
                 direction: xmermaid_parser::ast::FlowDirection::LR,
                 nodes: c4.elements.iter().map(|element| {
-                    let label = element.description.as_ref().map(|description| Label::join(&[element.label.clone(), description.clone()], "\n")).unwrap_or_else(|| element.label.clone());
-                    let shape = if element.kind.starts_with("Person") { xmermaid_parser::ast::NodeShape::Rounded } else if element.kind.ends_with("_Ext") { xmermaid_parser::ast::NodeShape::Hexagon } else { xmermaid_parser::ast::NodeShape::Rect };
-                    xmermaid_parser::ast::Node { id: element.id.clone(), label: Some(label), shape, classes: vec![], styles: vec![], style: None, icon: None }
+                    let label = c4_label(&element.label, element.technology.as_ref(), element.description.as_ref(), "\n");
+                    let shape = if element.kind.starts_with("Person") { xmermaid_parser::ast::NodeShape::Rounded } else if element.kind.contains("Queue") { xmermaid_parser::ast::NodeShape::HorizontalCylinder } else if element.kind.contains("Db") { xmermaid_parser::ast::NodeShape::Cylinder } else if element.kind.ends_with("_Ext") { xmermaid_parser::ast::NodeShape::Hexagon } else { xmermaid_parser::ast::NodeShape::Rect };
+                    xmermaid_parser::ast::Node { id: element.id.clone(), label: Some(label), shape, classes: vec![], styles: vec![], style: element.style.clone(), icon: None }
                 }).collect(),
-                edges: c4.relationships.iter().map(|relationship| xmermaid_parser::ast::Edge {
-                    from: relationship.from.clone(), to: relationship.to.clone(), style: xmermaid_parser::ast::EdgeStyle::Arrow,
-                    label: Some(relationship.label.clone()), min_length: 1,
-                    start_marker: relationship.bidirectional.then_some(xmermaid_parser::ast::EdgeMarker::Arrow),
+                edges: c4.relationships.iter().enumerate().map(|(index, relationship)| xmermaid_parser::ast::Edge {
+                    from: relationship.from.clone(), to: relationship.to.clone(),
+                    style: if relationship.backward { xmermaid_parser::ast::EdgeStyle::Line } else { xmermaid_parser::ast::EdgeStyle::Arrow },
+                    label: {
+                        let display = if c4.diagram_kind == "Dynamic" {
+                            Label::join(&[Label::sanitize(&format!("{}:", index + 1)), relationship.label.clone()], " ")
+                        } else { relationship.label.clone() };
+                        Some(c4_label(&display, relationship.technology.as_ref(), relationship.description.as_ref(), "\n"))
+                    }, min_length: 1,
+                    start_marker: (relationship.bidirectional || relationship.backward).then_some(xmermaid_parser::ast::EdgeMarker::Arrow),
                     end_marker: None,
                 }).collect(),
                 subgraphs: c4_subgraphs(&c4.boundaries),
                 link_styles: Vec::new(),
             };
             let mut cfg = config.clone();
-            cfg.direction = crate::types::FlowDirection::LR;
-            flowchart::layout(&ast, &cfg)
+            let mut sources = std::collections::HashSet::new();
+            let mut targets = std::collections::HashSet::new();
+            let compact_dynamic = c4.diagram_kind == "Dynamic" && c4.relationships.len() >= 3
+                && c4.relationships.len() + 1 == c4.elements.len()
+                && c4.relationships.iter().all(|r| sources.insert(&r.from) && targets.insert(&r.to))
+                && c4.relationships.iter().any(|r| r.appearance.as_ref().is_some_and(|a| a.offset_x.is_some() || a.offset_y.is_some()));
+            cfg.direction = if compact_dynamic { crate::types::FlowDirection::TB } else { crate::types::FlowDirection::LR };
+            if c4.diagram_kind == "Deployment" && !c4.relationships.is_empty() {
+                let typical_label_width = c4
+                    .relationships
+                    .iter()
+                    .filter(|r| r.appearance.as_ref().is_none_or(|a| a.offset_x.is_none() && a.offset_y.is_none()))
+                    .flat_map(|r| {
+                        [Some(&r.label), r.technology.as_ref(), r.description.as_ref()]
+                            .into_iter()
+                            .flatten()
+                    })
+                    .flat_map(|text| text.as_str().lines())
+                    .map(|line| line.chars().map(|ch| if ch.is_ascii() { 7.2 } else { 13.0 }).sum::<f64>())
+                    .fold(0.0_f64, f64::max);
+                cfg.h_spacing = cfg.h_spacing.max((typical_label_width + 32.0).clamp(92.0, 148.0));
+            }
+            for relationship in &c4.relationships {
+                let Some(style) = &relationship.appearance else { continue; };
+                let dx = style.offset_x.unwrap_or(0.0);
+                let dy = style.offset_y.unwrap_or(0.0);
+                if dx == 0.0 && dy == 0.0 { continue; }
+                if compact_dynamic {
+                    let rows = relationship.label.as_str().lines().count()
+                        + relationship.technology.as_ref().map_or(0, |t| t.as_str().lines().count())
+                        + relationship.description.as_ref().map_or(0, |t| t.as_str().lines().count());
+                    cfg.v_spacing = cfg.v_spacing.max((rows as f64 * 14.0 + 2.0 * dy.abs() + 24.0).min(620.0));
+                    continue;
+                }
+                let width = [&relationship.label, relationship.technology.as_ref().unwrap_or(&relationship.label),
+                    relationship.description.as_ref().unwrap_or(&relationship.label)]
+                    .into_iter().flat_map(|text| text.as_str().lines())
+                    .map(|line| line.chars().map(|ch| if ch.is_ascii() { 8.0 } else { 14.0 }).sum::<f64>())
+                    .fold(0.0_f64, f64::max);
+                // Protect the authored offset with a real caption corridor; relying
+                // on the original 60-unit rank gap can bury the label under nodes.
+                cfg.h_spacing = cfg.h_spacing.max((width + 2.0 * dx.abs() + if c4.diagram_kind == "Dynamic" { 60.0 } else { 36.0 }).min(620.0));
+            }
+            let mut layout = flowchart::layout(&ast, &cfg);
+            if !c4.title.is_empty() { layout.pie_title = Some(c4.title.clone()); }
+            for changed in c4.relationships.iter().filter_map(|relationship| relationship.appearance.as_ref().map(|appearance| (relationship, appearance))) {
+                let (relationship, appearance) = changed;
+                if let Some(edge) = layout.edges.iter_mut().find(|edge| edge.from == relationship.from && edge.to == relationship.to) {
+                    edge.stroke_color = appearance.line_color.clone();
+                    edge.c4_label_color = appearance.text_color.clone();
+                    if appearance.offset_x.is_some() || appearance.offset_y.is_some() {
+                        edge.c4_slide_label = c4.layout_rows.is_some();
+                        edge.c4_label_offset = Some(crate::types::Point {
+                            x: appearance.offset_x.unwrap_or(0.0),
+                            y: appearance.offset_y.unwrap_or(0.0),
+                        });
+                    }
+                }
+            }
+            crate::c4_deployment::partition(c4, &mut layout, &cfg);
+            layout
         }
         DiagramAst::ZenUml(zenuml) => {
             // ZenUML is a sequence dialect: lower onto the sequence layout so
@@ -463,6 +630,88 @@ pub fn compute_layout(ast: &DiagramAst, config: &LayoutConfig) -> LayoutResult {
     }
 }
 
+fn requirement_layout(ast: &xmermaid_parser::ast::RequirementAst, config: &LayoutConfig) -> LayoutResult {
+    use xmermaid_parser::ast::{Edge, EdgeMarker, EdgeStyle, FlowDirection, FlowchartAst, Node, NodeShape};
+
+    let field = |name: &str, value: &Label| Label::join(&[Label::sanitize(name), value.clone()], " ");
+    let node = |name: &Label, shape, lines: Vec<Label>| Node {
+        id: name.as_str().to_string(),
+        label: Some(Label::join(&lines, "\n")),
+        shape,
+        classes: vec![],
+        styles: vec![],
+        style: ast.styles.get(name.as_str()).cloned(),
+        icon: None,
+    };
+    let mut nodes = Vec::with_capacity(ast.requirements.len() + ast.elements.len());
+    for r in &ast.requirements {
+        let kind = match r.kind.as_str() {
+            "functionalRequirement" => "Functional requirement",
+            "interfaceRequirement" => "Interface requirement",
+            "performanceRequirement" => "Performance requirement",
+            "physicalRequirement" => "Physical requirement",
+            "designConstraint" => "Design constraint",
+            _ => "Requirement",
+        };
+        let mut lines = vec![Label::sanitize(kind), r.name.clone()];
+        for (key, value) in [("ID:", &r.id), ("Risk:", &r.risk), ("Verify:", &r.verify_method)] {
+            if let Some(value) = value {
+                lines.push(field(key, value));
+            }
+        }
+        if let Some(text) = &r.text {
+            lines.push(text.clone());
+        }
+        nodes.push(node(&r.name, NodeShape::Rect, lines));
+    }
+    for e in &ast.elements {
+        let mut lines = vec![Label::sanitize("Element"), e.name.clone()];
+        for (key, value) in [("Type:", &e.element_type), ("Doc:", &e.doc_ref)] {
+            if let Some(value) = value {
+                lines.push(field(key, value));
+            }
+        }
+        nodes.push(node(&e.name, NodeShape::Rounded, lines));
+    }
+
+    let direction = ast.direction.clone().unwrap_or(FlowDirection::TD);
+    let mut cfg = config.clone();
+    cfg.direction = match direction {
+        FlowDirection::TD => crate::types::FlowDirection::TB,
+        FlowDirection::BT => crate::types::FlowDirection::BT,
+        FlowDirection::LR => crate::types::FlowDirection::LR,
+        FlowDirection::RL => crate::types::FlowDirection::RL,
+    };
+    if !ast.relationships.is_empty() {
+        let max_label_width = ast
+            .relationships
+            .iter()
+            .map(|r| r.label.as_str().chars().map(|ch| if ch.is_ascii() { 7.5 } else { 13.0 }).sum::<f64>())
+            .fold(0.0_f64, f64::max);
+        match cfg.direction {
+            crate::types::FlowDirection::LR | crate::types::FlowDirection::RL => {
+                cfg.h_spacing = cfg.h_spacing.max((max_label_width + 40.0).clamp(108.0, 160.0));
+            }
+            crate::types::FlowDirection::TB | crate::types::FlowDirection::BT => {
+                cfg.v_spacing = cfg.v_spacing.max(72.0);
+            }
+        }
+    }
+    let edges = ast.relationships.iter().map(|r| {
+        let contains = r.label == "contains";
+        Edge {
+            from: r.from.clone(),
+            to: r.to.clone(),
+            style: if contains { EdgeStyle::Line } else { EdgeStyle::Dotted },
+            label: Some(r.label.clone()),
+            min_length: 1,
+            start_marker: contains.then_some(EdgeMarker::RequirementContains),
+            end_marker: (!contains).then_some(EdgeMarker::RequirementArrow),
+        }
+    }).collect();
+    flowchart::layout(&FlowchartAst { direction, nodes, edges, subgraphs: vec![], link_styles: vec![] }, &cfg)
+}
+
 /// Lower an architecture diagram onto the flowchart graph.
 ///
 /// Services and junctions become nodes, relationships become edges, and each
@@ -491,6 +740,7 @@ fn architecture_flowchart(architecture: &xmermaid_parser::ast::ArchitectureAst) 
             .iter()
             .filter(|group| group.group.as_deref() == parent && has_children(&group.id))
             .map(|group| Subgraph {
+                direction: None,
                 title: group.label.clone(),
                 id: Some(group.id.clone()),
                 nodes: architecture
@@ -504,6 +754,7 @@ fn architecture_flowchart(architecture: &xmermaid_parser::ast::ArchitectureAst) 
                     .chain(architecture.groups.iter().filter(|child| child.group.as_deref() == Some(group.id.as_str()) && !has_children(&child.id)).map(|child| child.id.clone()))
                     .collect(),
                 subgraphs: containers(architecture, has_children, Some(&group.id)),
+                write_scope: None,
                 icon: group.icon.clone().map(Icon::Glyph),
             })
             .collect()
@@ -541,7 +792,7 @@ fn architecture_flowchart(architecture: &xmermaid_parser::ast::ArchitectureAst) 
         }
     });
     let junction_nodes = architecture.junctions.iter().map(|junction| Node {
-        id: junction.id.clone(), label: None, shape: NodeShape::Circle, classes: vec![], styles: vec![], style: None, icon: None,
+        id: junction.id.clone(), label: Some(Label::sanitize("")), shape: NodeShape::Circle, classes: vec![], styles: vec![], style: None, icon: None,
     });
 
     xmermaid_parser::ast::FlowchartAst {

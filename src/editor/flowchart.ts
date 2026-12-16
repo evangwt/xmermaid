@@ -6,7 +6,7 @@ import {
   type UnsupportedFeature,
 } from '../support';
 import type { SourceRange } from '../types/diagnostics';
-import type { DiagramAst, EdgeStyle, FlowchartAst, NodeShape, Subgraph } from '../types/ast';
+import type { DiagramAst, EdgeMarker, EdgeStyle, FlowchartAst, NodeShape, Subgraph } from '../types/ast';
 
 export type FlowchartGraphDirection = 'TD' | 'TB' | 'BT' | 'LR' | 'RL';
 
@@ -23,6 +23,11 @@ export interface FlowchartGraphEdge {
   label?: string;
   style: EdgeStyle;
   min_length: number;
+  start_marker?: EdgeMarker;
+  /** null denotes a plain dotted/thick shaft; omitted keeps the legacy arrow default. */
+  end_marker?: EdgeMarker | null;
+  /** Authored group path by sibling index; [] represents the document root. */
+  scope?: number[];
 }
 
 export interface FlowchartGraphModel {
@@ -122,6 +127,10 @@ export function parseFlowchartToGraph(source: string): FlowchartGraphModel {
 }
 
 export function flowchartAstToGraph(ast: FlowchartAst): FlowchartGraphModel {
+  const scopes = new Map<number, number[]>();
+  const scoped = visitGroupWrites(ast.subgraphs, [], (group, path) => {
+    for (const index of group.write_scope?.direct ?? []) scopes.set(index, path);
+  });
   return {
     direction: ast.direction as FlowchartGraphDirection,
     nodes: ast.nodes.map(node => ({
@@ -136,6 +145,10 @@ export function flowchartAstToGraph(ast: FlowchartAst): FlowchartGraphModel {
       ...(edge.label ? { label: edge.label } : {}),
       style: edge.style,
       min_length: edge.min_length,
+      ...(edge.start_marker ? { start_marker: edge.start_marker } : {}),
+      ...(edge.end_marker || edge.style === 'dotted' || edge.style === 'thick'
+        ? { end_marker: edge.end_marker ?? null } : {}),
+      ...(scoped ? { scope: scopes.get(index) ?? [] } : {}),
     })),
     subgraphs: cloneSubgraphs(ast.subgraphs),
   };
@@ -297,6 +310,7 @@ export function applyVisualEdit(model: FlowchartGraphModel, edit: VisualEdit): F
           ...(edit.label ? { label: edit.label } : {}),
           style: 'arrow',
           min_length: 1,
+          ...(model.subgraphs.some(group => group.write_scope) ? { scope: [] } : {}),
         }],
       };
     case 'remove-edge':
@@ -313,30 +327,96 @@ export function applyVisualEdit(model: FlowchartGraphModel, edit: VisualEdit): F
 }
 
 export function serializeFlowchart(model: FlowchartGraphModel): string {
-  const connected = new Set<string>();
   const declared = new Set<string>();
-  const emittedEdges = new Set<string>();
+  const connected = new Set<string>();
   const lines = [`flowchart ${model.direction}`];
+  const routes = resolveWriteScopes(model);
 
-  for (const subgraph of model.subgraphs) {
-    writeSubgraph(lines, model, subgraph, declared, connected, emittedEdges, '  ');
-  }
+  const write = (scope: number[], children: Subgraph[], indent: string, current?: Subgraph) => {
+    // Keep the authored member order. Where the local edges already state
+    // its final portion, don't repeat those declarations unnecessarily.
+    const members = current?.nodes ?? [];
+    const owned = routes.filter(route => sameScope(scope, route.scope));
+    const recalled = [...new Set(owned.flatMap(({ edge }) => [edge.from, edge.to]))];
+    const prefix = members.length - recalled.length;
+    const explicitMembers = prefix >= 0 && recalled.every((id, index) => id === members[prefix + index])
+      ? members.slice(0, prefix) : members;
+    for (const id of explicitMembers) {
+      lines.push(`${indent}${formatNodeRef(model, id, declared)}`);
+    }
+    const events: Array<{ order: number; edge?: FlowchartGraphEdge; child?: Subgraph; scope?: number[] }> = [];
+    for (const [order, route] of routes.entries()) {
+      if (sameScope(scope, route.scope)) events.push({ order, edge: route.edge });
+    }
+    for (const [index, child] of children.entries()) {
+      const path = [...scope, index];
+      const first = routes.findIndex(r => scopeContains(path, r.scope));
+      const order = first < 0 ? child.write_scope?.start ?? routes.length : first;
+      events.push({ order, child, scope: path });
+    }
+    // At equal edge ordinals, empty groups open before the next edge.
+    events.sort((a, b) => a.order - b.order || Number(!!b.child) - Number(!!a.child));
+    for (const event of events) {
+      if (event.child) {
+        lines.push(`${indent}${formatGroupHeader(event.child)}`);
+        const local = event.child.direction;
+        if (local && /^(TD|TB|BT|LR|RL)$/.test(local)) lines.push(indent + '  direction ' + local);
+        write(event.scope!, event.child.subgraphs, indent + '  ', event.child);
+        lines.push(`${indent}end`);
+      } else if (event.edge) {
+        connected.add(event.edge.from);
+        connected.add(event.edge.to);
+        lines.push(`${indent}${formatEdge(model, event.edge, declared)}`);
+      }
+    }
+  };
 
-  for (const edge of model.edges) {
-    if (emittedEdges.has(edge.id)) continue;
-    connected.add(edge.from);
-    connected.add(edge.to);
-    lines.push(`  ${formatEdge(model, edge, declared)}`);
-  }
-
+  write([], model.subgraphs, '  ');
   const subgraphNodes = nodesInSubgraphs(model.subgraphs);
   for (const node of model.nodes) {
     if (!connected.has(node.id) && !subgraphNodes.has(node.id)) {
       lines.push(`  ${formatNodeRef(model, node.id, declared)}`);
     }
   }
-
   return lines.join('\n');
+}
+
+function formatGroupHeader(group: Subgraph): string {
+  if (group.id && group.id === group.title) return `subgraph ${group.id}`;
+  const title = group.title.replace(/[\[\]&#<>"\u0060\\\r\n]/gu, char =>
+    char === '\n' ? '<br/>' : char === '\r' ? '' : `&#${char.codePointAt(0)};`);
+  return `subgraph ${group.id ?? ''}[${title}]`;
+}
+
+function visitGroupWrites(groups: Subgraph[], scope: number[], visit: (group: Subgraph, path: number[]) => void): boolean {
+  let found = false;
+  for (const [index, group] of groups.entries()) {
+    const path = [...scope, index];
+    visit(group, path);
+    const nested = visitGroupWrites(group.subgraphs, path, visit);
+    found = found || !!group.write_scope || nested;
+  }
+  return found;
+}
+
+function scopeContains(parent: number[], child: number[]): boolean {
+  return parent.length <= child.length && parent.every((part, index) => part === child[index]);
+}
+
+function sameScope(a: number[], b: number[]): boolean {
+  return a.length === b.length && scopeContains(a, b);
+}
+
+function resolveWriteScopes(model: FlowchartGraphModel) {
+  const groups: Array<{ scope: number[]; members: Set<string> }> = [];
+  visitGroupWrites(model.subgraphs, [], (group, scope) => {
+    groups.push({ scope, members: nodesInSubgraphs([group]) });
+  });
+  groups.sort((a, b) => b.scope.length - a.scope.length);
+  return model.edges.map(edge => ({
+    edge,
+    scope: edge.scope ?? groups.find(group => group.members.has(edge.from) && group.members.has(edge.to))?.scope ?? [],
+  }));
 }
 
 function upsertNode(nodes: Map<string, FlowchartGraphNode>, id: string, label?: string): void {
@@ -378,6 +458,86 @@ function formatNodeDeclaration(node: FlowchartGraphNode): string {
       return `${node.id}[/${label}/]`;
     case 'trapezoid':
       return `${node.id}[\\${label}\\]`;
+    case 'parallelogram_left':
+    case 'trapezoid_top':
+    case 'left_notched_rectangle':
+    case 'data_store':
+    case 'text_block':
+    case 'card':
+    case 'lined_process':
+    case 'divided_process':
+    case 'window_pane':
+    case 'tagged_process':
+    case 'document':
+    case 'lined_document':
+    case 'stacked_document':
+    case 'tagged_document':
+    case 'flipped_triangle':
+    case 'sloped_rectangle':
+    case 'stacked_process':
+    case 'paper_tape':
+    case 'small_start':
+    case 'framed_stop':
+    case 'filled_junction':
+    case 'crossed_summary':
+    case 'flow_fork_join':
+    case 'delay_cap':
+    case 'direct_storage':
+    case 'lined_disk':
+    case 'curved_display':
+    case 'collate_hourglass':
+    case 'brace_left':
+    case 'brace_right':
+    case 'brace_pair':
+    case 'lightning_bolt':
+    case 'extract_triangle':
+    case 'loop_limit':
+    case 'stored_data': {
+      const name = {
+        parallelogram_left: 'lean-l',
+        trapezoid_top: 'trap-t',
+        left_notched_rectangle: 'odd',
+        data_store: 'datastore',
+        text_block: 'text',
+        card: 'notch-rect',
+        lined_process: 'lin-rect',
+        divided_process: 'div-rect',
+        window_pane: 'win-pane',
+        tagged_process: 'tag-rect',
+        document: 'doc',
+        lined_document: 'lin-doc',
+        stacked_document: 'docs',
+        tagged_document: 'tag-doc',
+        flipped_triangle: 'flip-tri',
+        sloped_rectangle: 'sl-rect',
+        stacked_process: 'st-rect',
+        paper_tape: 'flag',
+        small_start: 'sm-circ',
+        framed_stop: 'fr-circ',
+        filled_junction: 'f-circ',
+        crossed_summary: 'cross-circ',
+        flow_fork_join: 'fork',
+        delay_cap: 'delay',
+        direct_storage: 'h-cyl',
+        lined_disk: 'lin-cyl',
+        curved_display: 'curv-trap',
+        collate_hourglass: 'hourglass',
+        brace_left: 'brace',
+        brace_right: 'brace-r',
+        brace_pair: 'braces',
+        lightning_bolt: 'bolt',
+        extract_triangle: 'tri',
+        loop_limit: 'notch-pent',
+        stored_data: 'bow-rect',
+      }[node.shape];
+      const encoded = node.label.replace(/[&#"{} ,\\\r\n]/gu, char => {
+        if (char === ' ') return ' ';
+        if (char === '\n') return '<br/>';
+        if (char === '\r') return '';
+        return `&#${char.codePointAt(0)};`;
+      });
+      return `${node.id}@{ shape: ${name}, label: "${encoded}" }`;
+    }
     case 'asymmetric':
       return `${node.id}>${label}]`;
     case 'cylinder':
@@ -393,59 +553,34 @@ function formatEdge(model: FlowchartGraphModel, edge: FlowchartGraphEdge, declar
 }
 
 function formatEdgeOperator(edge: FlowchartGraphEdge): string {
-  const operator = edgeOperator(edge.style);
+  const operator = edgeOperator(edge);
   if (!edge.label) return operator;
   return `${operator}|${edge.label.replace(/\|/g, '\\|')}|`;
 }
 
-function edgeOperator(style: EdgeStyle): string {
-  switch (style) {
-    case 'line':
-      return '---';
-    case 'dotted':
-      return '-.->';
-    case 'thick':
-      return '==>';
-    case 'invisible':
-      return '~~~';
-    case 'arrow':
-    default:
-      return '-->';
-  }
+function endMarker(edge: FlowchartGraphEdge): EdgeMarker | null {
+  if (edge.end_marker !== undefined) return edge.end_marker;
+  return edge.style === 'dotted' || edge.style === 'thick' ? 'arrow' : null;
 }
 
-function writeSubgraph(
-  lines: string[],
-  model: FlowchartGraphModel,
-  subgraph: Subgraph,
-  declared: Set<string>,
-  connected: Set<string>,
-  emittedEdges: Set<string>,
-  indent: string,
-): void {
-  lines.push(`${indent}subgraph ${subgraph.title}`);
+function circleOrCross(marker?: EdgeMarker | null): string {
+  return marker === 'circle' ? 'o' : marker === 'cross' ? 'x' : '';
+}
 
-  const subgraphNodeIds = nodesInSubgraphs([subgraph]);
-  for (const edge of model.edges) {
-    if (subgraphNodeIds.has(edge.from) && subgraphNodeIds.has(edge.to)) {
-      connected.add(edge.from);
-      connected.add(edge.to);
-      emittedEdges.add(edge.id);
-      lines.push(`${indent}  ${formatEdge(model, edge, declared)}`);
-    }
-  }
-
-  for (const nodeId of subgraph.nodes) {
-    if (!connected.has(nodeId)) {
-      lines.push(`${indent}  ${formatNodeRef(model, nodeId, declared)}`);
-    }
-  }
-
-  for (const child of subgraph.subgraphs) {
-    writeSubgraph(lines, model, child, declared, connected, emittedEdges, `${indent}  `);
-  }
-
-  lines.push(`${indent}end`);
+function edgeOperator(edge: FlowchartGraphEdge): string {
+  const { style, min_length: min, start_marker: start } = edge;
+  const end = endMarker(edge);
+  // Bound caller-provided models. A different length still fails the roundtrip gate.
+  const length = Number.isSafeInteger(min) && min >= 1 && min <= 4096 ? min : 1;
+  const prefix = start === 'arrow' ? '<' : circleOrCross(start);
+  const shaft = style === 'invisible' ? '~~~'
+    : style === 'dotted' ? '-.' + '-'.repeat(length)
+    : (style === 'thick' ? '=' : '-').repeat(length + 1);
+  const arrow = style === 'arrow' || (end === 'arrow' && (style === 'thick' || style === 'dotted')) ? '>' : '';
+  const tail = circleOrCross(end);
+  // Only solid/thick, non-arrow endings can absorb o/x into the shaft token.
+  const separate = arrow || style === 'dotted' || style === 'invisible';
+  return prefix + shaft + arrow + (tail && separate ? ' ' : '') + tail;
 }
 
 function nodesInSubgraphs(subgraphs: Subgraph[]): Set<string> {
@@ -481,6 +616,11 @@ function cloneModel(model: FlowchartGraphModel): FlowchartGraphModel {
 function cloneSubgraphs(subgraphs: Subgraph[]): Subgraph[] {
   return subgraphs.map(subgraph => ({
     title: subgraph.title,
+    ...(subgraph.id ? { id: subgraph.id } : {}),
+    ...(subgraph.direction ? { direction: subgraph.direction } : {}),
+    ...(subgraph.write_scope ? { write_scope: {
+      start: subgraph.write_scope.start, direct: [...subgraph.write_scope.direct],
+    } } : {}),
     nodes: [...subgraph.nodes],
     subgraphs: cloneSubgraphs(subgraph.subgraphs),
   }));
@@ -511,6 +651,9 @@ function normalizeModel(model: FlowchartGraphModel): FlowchartGraphModel {
       ...(edge.label ? { label: edge.label } : {}),
       style: edge.style,
       min_length: edge.min_length,
+      start_marker: edge.start_marker,
+      end_marker: endMarker(edge),
+      scope: edge.scope ?? [],
     })),
     subgraphs: normalizeSubgraphs(model.subgraphs),
   };
@@ -519,6 +662,8 @@ function normalizeModel(model: FlowchartGraphModel): FlowchartGraphModel {
 function normalizeSubgraphs(subgraphs: Subgraph[]): Subgraph[] {
   return subgraphs.map(subgraph => ({
     title: subgraph.title,
+    ...(subgraph.id ? { id: subgraph.id } : {}),
+    ...(subgraph.direction ? { direction: subgraph.direction } : {}),
     nodes: [...subgraph.nodes],
     subgraphs: normalizeSubgraphs(subgraph.subgraphs),
   }));

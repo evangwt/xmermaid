@@ -1,8 +1,14 @@
+mod requirement_style;
+mod usecase;
+
+use crate::gantt_dates::{GanttDateFormat, GanttInputScale};
 use crate::ast::*;
 use crate::error::ParseError;
 use crate::label::gitgraph_display_label;
 use crate::lexer::Lexer;
 use crate::token::{Token, TokenType};
+
+type FlowchartNodeIndices = std::collections::HashMap<String, usize>;
 
 pub struct Parser<'a> {
     input: &'a str,
@@ -86,9 +92,13 @@ impl<'a> Parser<'a> {
         if self.input.trim_start().starts_with("journey") { return self.parse_user_journey(); }
         if self.input.trim_start().starts_with("timeline") { return self.parse_timeline(); }
         if self.input.trim_start().starts_with("mindmap") { return self.parse_mindmap(); }
+        if self.input.lines().next().is_some_and(|line| line.trim() == "treeView-beta") {
+            return Ok(DiagramAst::DirectoryTree(crate::treeview::parse(self.input)?));
+        }
         if self.input.trim_start().split_once('\n').map(|(line, _)| line.trim()).unwrap_or_else(|| self.input.trim()) == "tree" { return self.parse_treeview(); }
         if self.input.trim_start().starts_with("requirementDiagram") { return self.parse_requirement(); }
-        if self.input.trim_start().starts_with("gitGraph") { return self.parse_gitgraph(); }
+        if self.input.trim_start().lines().next().is_some_and(|line| matches!(line.trim(), "usecase" | "usecase-beta")) { return usecase::parse(self.input); }
+        if self.input.trim_start().starts_with("gitGraph") { return self.parse_gitgraph("main"); }
         if self.input.trim_start().starts_with("C4") { return self.parse_c4(); }
         if self.input.trim_start().starts_with("zenuml") { return self.parse_zenuml(); }
         if self.input.trim_start().starts_with("xychart") { return self.parse_xychart(); }
@@ -542,6 +552,7 @@ impl<'a> Parser<'a> {
         let mut states: Vec<StateNode> = Vec::new();
         let mut transitions = Vec::new();
         let mut notes = Vec::new();
+        let mut direction = FlowDirection::LR;
         let mut active_composite: Option<String> = None;
 
         let mut ensure_state = |states: &mut Vec<StateNode>, id: &str, composite: bool, parent: Option<&str>| {
@@ -567,6 +578,23 @@ impl<'a> Parser<'a> {
         while let Some(line) = lines.next() {
             let statement = line.trim();
             if statement.is_empty() || statement.starts_with("%%") {
+                continue;
+            }
+
+            if let Some(rest) = statement.strip_prefix("direction ") {
+                let value = rest.split("%%").next().unwrap_or("").trim();
+                direction = match value {
+                    "TD" | "TB" => FlowDirection::TD,
+                    "BT" => FlowDirection::BT,
+                    "LR" => FlowDirection::LR,
+                    "RL" => FlowDirection::RL,
+                    _ => {
+                        return Err(ParseError::UnexpectedToken(format!(
+                            "State diagram direction must be TD, TB, BT, LR, or RL: {}",
+                            statement
+                        )))
+                    }
+                };
                 continue;
             }
 
@@ -685,9 +713,31 @@ impl<'a> Parser<'a> {
                     if inner_statement == "--" {
                         continue;
                     }
+                    if let Some(rest) = inner_statement.strip_prefix("direction ") {
+                        let value = rest.split("%%").next().unwrap_or("").trim();
+                        match value {
+                            "TD" | "TB" | "BT" | "LR" | "RL" => continue,
+                            _ => {
+                                return Err(ParseError::UnexpectedToken(format!(
+                                    "State diagram direction must be TD, TB, BT, LR, or RL: {}",
+                                    inner_statement
+                                )))
+                            }
+                        }
+                    }
                     let (from, to, label) = parse_state_transition(inner_statement)?;
                     let from = resolve_state_id(&from, TransitionSide::From);
                     let to = resolve_state_id(&to, TransitionSide::To);
+                    let from = if from == "__start__" || from == "__end__" {
+                        format!("{parent_id}::{from}")
+                    } else {
+                        from
+                    };
+                    let to = if to == "__start__" || to == "__end__" {
+                        format!("{parent_id}::{to}")
+                    } else {
+                        to
+                    };
                     ensure_state(&mut states, &from, false, Some(&parent_id));
                     ensure_state(&mut states, &to, false, Some(&parent_id));
                     transitions.push(StateTransition { from, to, label });
@@ -737,29 +787,38 @@ impl<'a> Parser<'a> {
 
         // Classify pseudostate nodes so layout can draw start/end markers.
         for state in states.iter_mut() {
-            if state.id == "__start__" {
+            if state.id == "__start__" || state.id.ends_with("::__start__") {
                 state.pseudostate = Some(StatePseudostate::Start);
                 state.label = None;
-            } else if state.id == "__end__" {
+            } else if state.id == "__end__" || state.id.ends_with("::__end__") {
                 state.pseudostate = Some(StatePseudostate::End);
                 state.label = None;
             }
         }
 
-        Ok(DiagramAst::State(StateAst { states, transitions, notes }))
+        Ok(DiagramAst::State(StateAst { states, transitions, direction, notes }))
     }
     fn parse_er(&self) -> Result<DiagramAst, ParseError> {
         let mut entities: Vec<ErEntity> = Vec::new();
         let mut relationships = Vec::new();
+        let mut direction = None;
 
-        let mut upsert_entity = |entities: &mut Vec<ErEntity>, name: Label, attributes: Vec<ErAttribute>| {
+        let upsert_entity = |entities: &mut Vec<ErEntity>, name: Label, display_label: Option<Label>,
+                             attributes: Vec<ErAttribute>| -> Result<(), ParseError> {
             if let Some(existing) = entities.iter_mut().find(|entity| entity.name == name) {
+                if let Some(label) = display_label {
+                    if existing.display_label.as_ref().is_some_and(|old| old != &label) {
+                        return Err(ParseError::UnexpectedToken(format!("Conflicting ER aliases for {name}")));
+                    }
+                    existing.display_label = Some(label);
+                }
                 if !attributes.is_empty() {
                     existing.attributes = attributes;
                 }
             } else {
-                entities.push(ErEntity { name, attributes });
+                entities.push(ErEntity { name, display_label, attributes });
             }
+            Ok(())
         };
 
         let mut lines = body_lines(self.input).peekable();
@@ -769,14 +828,43 @@ impl<'a> Parser<'a> {
                 continue;
             }
 
+            let (directive, _) = statement.split_once("%%").unwrap_or((statement, ""));
+            if directive.split_whitespace().next() == Some("direction")
+                && !directive.contains("--") && !directive.contains("..") && !directive.contains('{')
+                && !directive.split_whitespace().any(|word| word.eq_ignore_ascii_case("to"))
+            {
+                let mut tokens = directive.split_whitespace().skip(1);
+                let parsed = match (tokens.next(), tokens.next()) {
+                    (Some("TB"), None) => FlowDirection::TD,
+                    (Some("BT"), None) => FlowDirection::BT,
+                    (Some("LR"), None) => FlowDirection::LR,
+                    (Some("RL"), None) => FlowDirection::RL,
+                    _ => return Err(ParseError::UnexpectedToken("Invalid ER direction: use TB, BT, LR or RL".into())),
+                };
+                if direction.as_ref().is_some_and(|earlier| earlier != &parsed) {
+                    return Err(ParseError::UnexpectedToken("Conflicting ER direction directives".into()));
+                }
+                direction = Some(parsed);
+                continue;
+            }
+
+            if let Some(relationship) = parse_er_relationship(statement) {
+                upsert_entity(&mut entities, relationship.from.clone(), None, Vec::new())?;
+                upsert_entity(&mut entities, relationship.to.clone(), None, Vec::new())?;
+                relationships.push(relationship);
+                continue;
+            }
+
             // Attribute block: `ENTITY {` … `}` (multi-line) or a single-line
             // `ENTITY { int id PK "comment" }` declaration.
-            if statement.contains('{') && !statement.contains("--") && !statement.contains("..") {
-                let (name, inline_body) = statement.split_once('{').ok_or_else(|| ParseError::UnexpectedToken(format!("Invalid ER entity: {}", statement)))?;
-                let name = name.trim();
-                if name.is_empty() {
-                    return Err(ParseError::UnexpectedToken(format!("Invalid ER entity: {}", statement)));
-                }
+            let block = er_unquoted(statement).find(|&(_, ch)| ch == '{')
+                .filter(|&(i, _)| er_connector(&statement[..i]).is_none());
+            if let Some((brace, _)) = block {
+                let (raw_name, inline_body) = (&statement[..brace], &statement[brace + 1..]);
+                let raw_name = raw_name.trim();
+                // An invalid cardinality expression must not become a box.
+                let (name, display_label) = er_declared_entity(raw_name)
+                    .ok_or_else(|| ParseError::UnexpectedToken(format!("Invalid ER entity: {}", statement)))?;
                 let mut body = inline_body.to_string();
                 if !body.trim_end().ends_with('}') {
                     let mut closed = false;
@@ -795,25 +883,27 @@ impl<'a> Parser<'a> {
                 let trimmed = body.trim();
                 let body = trimmed.strip_suffix('}').unwrap_or(trimmed);
                 let attributes = parse_er_attributes(body)?;
-                upsert_entity(&mut entities, Label::sanitize(name), attributes);
+                upsert_entity(&mut entities, name, display_label, attributes)?;
                 continue;
             }
 
-            let Some(relationship) = parse_er_relationship(statement) else {
-                return Err(ParseError::UnexpectedToken(format!(
-                    "Invalid ER statement: {}",
-                    statement
-                )));
-            };
-            upsert_entity(&mut entities, relationship.from.clone(), Vec::new());
-            upsert_entity(&mut entities, relationship.to.clone(), Vec::new());
-            relationships.push(relationship);
+            let declaration = directive.trim();
+            if declaration.starts_with('"') || er_standalone_id(declaration)
+                || er_unquoted(declaration).any(|(_, ch)| ch == '[')
+            {
+                if let Some((name, display_label)) = er_declared_entity(declaration) {
+                    upsert_entity(&mut entities, name, display_label, Vec::new())?;
+                    continue;
+                }
+            }
+            return Err(ParseError::UnexpectedToken(format!("Invalid ER statement: {}", statement)));
         }
 
         if entities.is_empty() {
             return Err(ParseError::EmptyInput);
         }
         Ok(DiagramAst::Er(ErAst {
+            direction,
             entities,
             relationships,
         }))
@@ -822,7 +912,10 @@ impl<'a> Parser<'a> {
     fn parse_gantt(&self) -> Result<DiagramAst, ParseError> {
         let mut section = Label::default();
         let mut title = Label::default();
-        let mut date_format = "YYYY-MM-DD".to_string();
+        let mut date_format = GanttDateFormat::ISO;
+        let mut axis_format = None;
+        let mut schedule_scale = None;
+        let mut weekend_start = None;
         let mut excludes = Vec::new();
         let mut tasks = Vec::new();
 
@@ -840,30 +933,54 @@ impl<'a> Parser<'a> {
                 continue;
             }
             if let Some(value) = statement.strip_prefix("dateFormat ") {
-                date_format = parse_gantt_date_format(value.trim())?;
+                date_format = GanttDateFormat::parse(value.trim()).ok_or_else(|| ParseError::UnexpectedToken(format!(
+                    "Gantt dateFormat requires YYYY, MM, and DD exactly once, with consistent -, /, . or no separator, or X/x/unix/HH:mm: {}", value.trim()
+                )))?;
                 continue;
             }
             if let Some(value) = statement.strip_prefix("excludes ") {
                 for token in value.split(',') {
                     let token = token.trim();
-                    let exclusion = parse_gantt_exclusion(token, &date_format)?;
+                    let exclusion = parse_gantt_exclusion(token, date_format)?;
                     excludes.push(exclusion);
                 }
                 continue;
             }
-            if statement.starts_with("axisFormat ")
-                || statement.starts_with("todayMarker ")
+            if !statement.contains(':') && takes_ascii_keyword(statement, b"weekend") {
+                weekend_start = Some(match statement[7..].trim().to_ascii_lowercase().as_str() {
+                    "friday" => GanttWeekendStart::Friday,
+                    "saturday" => GanttWeekendStart::Saturday,
+                    _ => return Err(ParseError::UnexpectedToken("Gantt weekend must be friday or saturday".to_owned())),
+                });
+                continue;
+            }
+            if let Some(value) = statement.strip_prefix("axisFormat ") {
+                axis_format = Some(value.trim().to_owned());
+                continue;
+            }
+            if statement.starts_with("todayMarker ")
                 || statement.starts_with("inclusive ")
             {
                 continue;
             }
 
-            let task = parse_gantt_task(statement, &section, &date_format, tasks.len())?;
-            tasks.push(task);
+            let scale = date_format.scale();
+            if schedule_scale.is_some_and(|previous| previous != scale) {
+                return Err(ParseError::UnexpectedToken("Gantt cannot mix calendar dates with Unix timestamps or clock times".to_owned()));
+            }
+            schedule_scale = Some(scale);
+            tasks.push(parse_gantt_task(statement, &section, date_format, tasks.len())?);
         }
 
         if tasks.is_empty() { return Err(ParseError::EmptyInput); }
-        Ok(DiagramAst::Gantt(GanttAst { title, tasks, excludes }))
+        let (civil_axis_format, unix_axis_format, clock_axis_format) = match schedule_scale {
+            Some(GanttInputScale::Unix) => (None, Some(axis_format.unwrap_or_default()), None),
+            Some(GanttInputScale::Clock) => (None, None, Some(axis_format.unwrap_or_default())),
+            _ => (Some(axis_format.unwrap_or_else(|| "%Y-%m-%d".to_owned())), None, None),
+        };
+        let chart = GanttAst { title, tasks, excludes, civil_axis_format, unix_axis_format, clock_axis_format, weekend_start };
+        crate::gantt_validation::validate_gantt_source(&chart)?;
+        Ok(DiagramAst::Gantt(chart))
     }
 
     fn parse_pie(&self) -> Result<DiagramAst, ParseError> {
@@ -987,62 +1104,137 @@ impl<'a> Parser<'a> {
     }
     fn parse_requirement(&self) -> Result<DiagramAst, ParseError> {
         let mut requirements = Vec::new();
+        let mut elements = Vec::new();
         let mut relationships = Vec::new();
-        let mut lines = body_lines(self.input).peekable();
-
+        let mut names = std::collections::HashSet::new();
+        let mut direction = None;
+        let mut styling = requirement_style::RequirementStyles::default();
+        let mut lines = body_lines(self.input);
         while let Some(line) = lines.next() {
             let statement = line.trim();
-            if statement.is_empty() || statement.starts_with("%%") { continue; }
-            if let Some((from, rest)) = statement.split_once(" - ") {
-                let (label, to) = rest.split_once(" -> ").ok_or_else(|| ParseError::UnexpectedToken(format!("Invalid requirement relationship: {}", statement)))?;
-                let (from, label, to) = (from.trim(), label.trim(), to.trim());
-                if from.is_empty() || label.is_empty() || to.is_empty() { return Err(ParseError::UnexpectedToken(format!("Invalid requirement relationship: {}", statement))); }
-                relationships.push(RequirementRelationship { from: Label::sanitize(from).into_string(), to: Label::sanitize(to).into_string(), label: Label::sanitize(label) });
+            if statement.is_empty() || statement.starts_with("%%") {
+                continue;
+            }
+            if let Some(value) = statement.strip_prefix("direction ") {
+                let flow = match value.trim() {
+                    "TB" => FlowDirection::TD,
+                    "BT" => FlowDirection::BT,
+                    "LR" => FlowDirection::LR,
+                    "RL" => FlowDirection::RL,
+                    _ => return Err(ParseError::UnexpectedToken(format!("Invalid requirement direction: {value}"))),
+                };
+                if direction.replace(flow).is_some() {
+                    return Err(ParseError::UnexpectedToken("Duplicate requirement direction".to_string()));
+                }
                 continue;
             }
 
-            let header = statement.strip_suffix('{').map(str::trim).ok_or_else(|| ParseError::UnexpectedToken(format!("Requirement declarations must end with '{{': {}", statement)))?;
-            let mut header_parts = header.split_whitespace();
-            let kind = header_parts.next().unwrap_or_default();
-            let name = header_parts.next().unwrap_or_default();
-            if !matches!(kind, "requirement" | "functionalRequirement" | "interfaceRequirement" | "performanceRequirement" | "physicalRequirement" | "designConstraint") || name.is_empty() || header_parts.next().is_some() {
-                return Err(ParseError::UnexpectedToken(format!("Invalid requirement declaration: {}", statement)));
+            if let Some(header) = statement.strip_suffix('{') {
+                let (kind, raw_name) = header.trim().split_once(char::is_whitespace)
+                    .ok_or_else(|| ParseError::UnexpectedToken(format!("Invalid requirement declaration: {statement}")))?;
+                let element = kind == "element";
+                if !element && !matches!(kind, "requirement" | "functionalRequirement" | "interfaceRequirement" | "performanceRequirement" | "physicalRequirement" | "designConstraint") {
+                    return Err(ParseError::UnexpectedToken(format!("Invalid requirement type: {kind}")));
+                }
+                let name = styling.node_name(raw_name)?;
+                if !names.insert(name.as_str().to_string()) {
+                    return Err(ParseError::UnexpectedToken(format!("Duplicate requirement node: {name}")));
+                }
+                let mut fields = std::collections::HashMap::new();
+                let mut closed = false;
+                for line in lines.by_ref() {
+                    let property = line.trim();
+                    if property.is_empty() || property.starts_with("%%") { continue; }
+                    if property == "}" { closed = true; break; }
+                    let (key, value) = property.split_once(':').ok_or_else(|| {
+                        ParseError::UnexpectedToken(format!("Requirement properties require key: value syntax: {property}"))
+                    })?;
+                    let key = key.trim().to_ascii_lowercase();
+                    let value = requirement_text(value.trim())?;
+                    let allowed = if element {
+                        matches!(key.as_str(), "type" | "docref")
+                    } else {
+                        matches!(key.as_str(), "id" | "text" | "risk" | "verifymethod")
+                    };
+                    if !allowed {
+                        return Err(ParseError::UnexpectedToken(format!("Unsupported requirement property: {key}")));
+                    }
+                    if fields.insert(key.clone(), value).is_some() {
+                        return Err(ParseError::UnexpectedToken(format!("Duplicate requirement property: {key}")));
+                    }
+                }
+                if !closed {
+                    return Err(ParseError::UnexpectedToken(format!("Requirement block is missing a closing brace: {name}")));
+                }
+                if element {
+                    elements.push(RequirementElement { name, element_type: fields.remove("type"), doc_ref: fields.remove("docref") });
+                } else {
+                    requirements.push(Requirement {
+                        kind: kind.to_string(),
+                        name,
+                        id: fields.remove("id"),
+                        text: fields.remove("text"),
+                        risk: fields.remove("risk"),
+                        verify_method: fields.remove("verifymethod"),
+                    });
+                }
+                continue;
             }
 
-            let mut id: Option<String> = None;
-            let mut text: Option<Label> = None;
-            let mut risk = None;
-            let mut verify_method = None;
-            let mut closed = false;
-            for property_line in lines.by_ref() {
-                let property = property_line.trim();
-                if property.is_empty() || property.starts_with("%%") { continue; }
-                if property == "}" { closed = true; break; }
-                let (key, value) = property.split_once(':').ok_or_else(|| ParseError::UnexpectedToken(format!("Requirement properties require key: value syntax: {}", property)))?;
-                let value = value.trim();
-                if value.is_empty() { return Err(ParseError::UnexpectedToken(format!("Requirement property cannot be empty: {}", property))); }
-                let duplicate = match key.trim() {
-                    "id" => id.replace(Label::sanitize(value).into_string()).is_some(),
-                    "text" => text.replace(Label::sanitize(value)).is_some(),
-                    "risk" => risk.replace(Label::sanitize(value).into_string()).is_some(),
-                    "verifymethod" => verify_method.replace(Label::sanitize(value).into_string()).is_some(),
-                    _ => return Err(ParseError::UnexpectedToken(format!("Unsupported requirement property: {}", key.trim()))),
-                };
-                if duplicate { return Err(ParseError::UnexpectedToken(format!("Duplicate requirement property: {}", key.trim()))); }
+            if styling.read(statement)? { continue; }
+
+            let (left, rest) = requirement_first_token(statement)
+                .ok_or_else(|| ParseError::UnexpectedToken(format!("Invalid requirement relationship: {statement}")))?;
+            let (left_op, rest) = requirement_first_token(rest).unwrap_or_default();
+            let (relation, rest) = requirement_first_token(rest).unwrap_or_default();
+            let (right_op, right) = requirement_first_token(rest).unwrap_or_default();
+            let (from, to) = match (left_op, right_op) {
+                ("-", "->") => (left, right),
+                ("<-", "-") => (right, left),
+                _ => return Err(ParseError::UnexpectedToken(format!("Invalid requirement relationship: {statement}"))),
+            };
+            if !matches!(relation, "contains" | "copies" | "derives" | "satisfies" | "verifies" | "refines" | "traces") {
+                return Err(ParseError::UnexpectedToken(format!("Unsupported requirement relationship: {relation}")));
             }
-            if !closed { return Err(ParseError::UnexpectedToken(format!("Requirement block is missing a closing brace: {}", name))); }
-            requirements.push(Requirement { kind: kind.to_string(), name: Label::sanitize(name), id, text, risk, verify_method });
+            relationships.push(RequirementRelationship {
+                from: requirement_name(from)?.into_string(),
+                to: requirement_name(to)?.into_string(),
+                label: Label::sanitize(relation),
+            });
         }
 
-        if requirements.is_empty() { return Err(ParseError::EmptyInput); }
-        Ok(DiagramAst::Requirement(RequirementAst { requirements, relationships }))
+        if names.is_empty() { return Err(ParseError::EmptyInput); }
+        for relation in &relationships {
+            for endpoint in [&relation.from, &relation.to] {
+                if !names.contains(endpoint) {
+                    return Err(ParseError::UnexpectedToken(format!("Unknown requirement endpoint: {endpoint}")));
+                }
+            }
+        }
+        let styles = styling.resolve(&names)?;
+        Ok(DiagramAst::Requirement(RequirementAst { direction, requirements, elements, relationships, styles }))
     }
 
-    fn parse_gitgraph(&self) -> Result<DiagramAst, ParseError> {
+    fn parse_gitgraph(&self, main_branch: &str) -> Result<DiagramAst, ParseError> {
+        let header = self.input.lines().next().unwrap_or_default().trim();
+        let orientation = match header {
+            "gitGraph" | "gitGraph:" => GitGraphOrientation::LR,
+            _ => {
+                let value = header.strip_prefix("gitGraph").unwrap_or_default().trim();
+                match value {
+                    "LR:" => GitGraphOrientation::LR,
+                    "TB:" => GitGraphOrientation::TB,
+                    "BT:" => GitGraphOrientation::BT,
+                    _ => return Err(ParseError::UnexpectedToken(format!("Unsupported GitGraph header: {header}"))),
+                }
+            }
+        };
+        let mut branches = vec![main_branch.to_string()];
         let mut commits = Vec::new();
         let mut heads = std::collections::HashMap::<String, Option<String>>::new();
-        heads.insert("main".to_string(), None);
-        let mut current_branch = "main".to_string();
+        heads.insert(main_branch.to_string(), None);
+        let mut current_branch = main_branch.to_string();
+        let mut histories = GitHistoryIds::new(self.input);
 
         for line in body_lines(self.input) {
             let statement = line.trim();
@@ -1051,6 +1243,8 @@ impl<'a> Parser<'a> {
                 let name = name.split_whitespace().next().unwrap_or_default();
                 if name.is_empty() || heads.contains_key(name) { return Err(ParseError::UnexpectedToken(format!("Invalid GitGraph branch: {}", statement))); }
                 heads.insert(name.to_string(), heads.get(&current_branch).cloned().flatten());
+                branches.push(name.to_string());
+                current_branch = name.to_string();
                 continue;
             }
             if let Some(name) = statement.strip_prefix("checkout ") {
@@ -1060,61 +1254,88 @@ impl<'a> Parser<'a> {
                 continue;
             }
             if let Some(attributes) = statement.strip_prefix("commit") {
-                let attributes = parse_gitgraph_attributes(attributes)?;
-                let id = attributes.get("id").cloned().unwrap_or_else(|| format!("commit-{}", commits.len() + 1));
-                if commits.iter().any(|commit: &GitCommit| commit.id == id) { return Err(ParseError::UnexpectedToken(format!("Duplicate GitGraph commit id: {}", id))); }
+                let attributes = parse_gitgraph_attributes(attributes, false)?;
+                let authored = attributes.get("id").cloned().unwrap_or_else(|| format!("commit-{}", commits.len() + 1));
+                let id = histories.assign(&authored, attributes.contains_key("id"), &current_branch, &commits)?;
+                let display_id = (authored != id).then(|| authored.clone());
                 let parents = heads.get(&current_branch).and_then(Clone::clone).into_iter().collect();
                 let tag = attributes.get("tag").cloned();
-                let display_label = Some(gitgraph_display_label(&id, &current_branch, tag.as_deref()));
+                let display_label = Some(gitgraph_display_label(&authored, &current_branch, tag.as_deref()));
                 heads.insert(current_branch.clone(), Some(id.clone()));
-                commits.push(GitCommit { id, branch: current_branch.clone(), tag, commit_type: attributes.get("type").cloned(), parents, display_label });
+                commits.push(GitCommit { id, display_id, branch: current_branch.clone(), tag, commit_type: attributes.get("type").cloned(), parents, display_label, is_merge: false, cherry_pick: None });
                 continue;
             }
             if let Some(merge) = statement.strip_prefix("merge ") {
                 let mut parts = merge.splitn(2, char::is_whitespace);
                 let source_branch = parts.next().unwrap_or_default();
-                let attributes = parse_gitgraph_attributes(parts.next().unwrap_or_default())?;
+                let attributes = parse_gitgraph_attributes(parts.next().unwrap_or_default(), false)?;
+                if source_branch == current_branch {
+                    return Err(ParseError::UnexpectedToken("GitGraph cannot merge a branch into itself.".to_string()));
+                }
                 let source_head = heads.get(source_branch).ok_or_else(|| ParseError::UnexpectedToken(format!("GitGraph branch does not exist: {}", source_branch)))?.clone();
                 let target_head = heads.get(&current_branch).and_then(Clone::clone);
                 let mut parents = target_head.into_iter().collect::<Vec<_>>();
                 if let Some(source_head) = source_head { parents.push(source_head); }
                 if parents.is_empty() { return Err(ParseError::UnexpectedToken(format!("GitGraph merge requires a commit on either branch: {}", statement))); }
-                let id = attributes.get("id").cloned().unwrap_or_else(|| format!("merge-{}", commits.len() + 1));
-                if commits.iter().any(|commit: &GitCommit| commit.id == id) { return Err(ParseError::UnexpectedToken(format!("Duplicate GitGraph commit id: {}", id))); }
+                let authored = attributes.get("id").cloned().unwrap_or_else(|| format!("merge-{}", commits.len() + 1));
+                let id = histories.assign(&authored, attributes.contains_key("id"), &current_branch, &commits)?;
+                let display_id = (authored != id).then(|| authored.clone());
                 let tag = attributes.get("tag").cloned();
-                let display_label = Some(gitgraph_display_label(&id, &current_branch, tag.as_deref()));
+                let display_label = Some(gitgraph_display_label(&authored, &current_branch, tag.as_deref()));
                 heads.insert(current_branch.clone(), Some(id.clone()));
-                commits.push(GitCommit { id, branch: current_branch.clone(), tag, commit_type: attributes.get("type").cloned(), parents, display_label });
+                commits.push(GitCommit { id, display_id, branch: current_branch.clone(), tag, commit_type: attributes.get("type").cloned(), parents, display_label, is_merge: true, cherry_pick: None });
                 continue;
             }
             if let Some(attributes) = statement.strip_prefix("cherry-pick") {
-                let attributes = parse_gitgraph_attributes(attributes)?;
+                let attributes = parse_gitgraph_attributes(attributes, true)?;
                 let target_id = attributes.get("id").cloned().ok_or_else(|| {
                     ParseError::UnexpectedToken(format!("GitGraph cherry-pick requires a target id: {}", statement))
                 })?;
-                let target = commits.iter().find(|commit| commit.id == target_id).ok_or_else(|| {
+                let mut targets = commits.iter().filter(|commit| commit.authored_id() == target_id);
+                let target = targets.next().ok_or_else(|| {
                     ParseError::UnexpectedToken(format!("GitGraph cherry-pick target does not exist: {}", target_id))
                 })?;
-                let parent = target.parents.last().cloned();
-                let id = attributes.get("tag").cloned().unwrap_or_else(|| format!("cherry-{}-{}", target_id, commits.len() + 1));
-                if commits.iter().any(|commit: &GitCommit| commit.id == id) {
-                    return Err(ParseError::UnexpectedToken(format!("Duplicate GitGraph commit id: {}", id)));
+                if targets.next().is_some() {
+                    return Err(ParseError::UnexpectedToken(format!("Ambiguous GitGraph cherry-pick id {target_id}: more than one branch has that commit name.")));
                 }
-                let mut parents = heads.get(&current_branch).and_then(Clone::clone).into_iter().collect::<Vec<_>>();
-                if let Some(parent) = parent {
-                    if !parents.contains(&parent) {
-                        parents.push(parent);
+                let source = target.id.clone();
+                if target.branch == current_branch {
+                    return Err(ParseError::UnexpectedToken("GitGraph cherry-pick requires a commit from another branch.".to_string()));
+                }
+                let mainline = attributes.get("parent").cloned();
+                if target.parents.len() > 1 && mainline.is_none() {
+                    return Err(ParseError::UnexpectedToken("GitGraph merge cherry-pick requires an immediate parent.".to_string()));
+                }
+                if let Some(parent) = &mainline {
+                    let matching = commits.iter().filter(|c| c.authored_id() == parent && target.parents.contains(&c.id)).count();
+                    if matching != 1 {
+                        let issue = if matching == 0 { "is not an immediate parent of" } else { "is ambiguous for" };
+                        return Err(ParseError::UnexpectedToken(format!(
+                            "GitGraph cherry-pick parent {issue} {target_id}: {parent}"
+                        )));
                     }
                 }
+                let head = heads.get(&current_branch).and_then(Clone::clone)
+                    .ok_or_else(|| ParseError::UnexpectedToken(format!(
+                        "GitGraph cherry-pick requires a commit on destination branch: {current_branch}"
+                    )))?;
+                let id = format!("cherry-{}-{}", target_id, commits.len() + 1);
+                if commits.iter().any(|commit: &GitCommit| commit.id == id) {
+                    return Err(ParseError::UnexpectedToken(format!("Duplicate GitGraph commit id: {id}")));
+                }
+                let tag = attributes.get("tag").cloned();
+                let display_label = Some(gitgraph_display_label(&id, &current_branch, tag.as_deref()));
                 heads.insert(current_branch.clone(), Some(id.clone()));
-                let display_label = Some(gitgraph_display_label(&id, &current_branch, target.tag.as_deref()));
                 commits.push(GitCommit {
                     id,
+                    display_id: None,
                     branch: current_branch.clone(),
-                    tag: target.tag.clone(),
-                    commit_type: target.commit_type.clone(),
-                    parents,
+                    tag,
+                    commit_type: None,
+                    parents: vec![head],
+                    is_merge: false,
                     display_label,
+                    cherry_pick: Some(GitCherryPick { source, mainline }),
                 });
                 continue;
             }
@@ -1122,7 +1343,7 @@ impl<'a> Parser<'a> {
         }
 
         if commits.is_empty() { return Err(ParseError::EmptyInput); }
-        Ok(DiagramAst::GitGraph(GitGraphAst { commits }))
+        Ok(DiagramAst::GitGraph(GitGraphAst { orientation, branches, commits }))
     }
 
     fn parse_c4(&self) -> Result<DiagramAst, ParseError> {
@@ -1132,10 +1353,14 @@ impl<'a> Parser<'a> {
         let mut title = Label::default();
         let mut elements = Vec::new();
         let mut relationships = Vec::new();
+        let mut relationship_styles = Vec::new();
+        let mut element_styles = Vec::new();
+        let mut layout_rows = None;
         let mut boundaries = Vec::new();
         // Track the exact branch, not just its id: looking a nested id up
         // among roots loses all children of a Deployment_Node.
         let mut open_boundaries: Vec<usize> = Vec::new();
+        let mut open_braces = Vec::new();
         let mut boundary_ids = std::collections::HashSet::new();
         fn current<'b>(roots: &'b mut [C4Boundary], path: &[usize]) -> Option<&'b mut C4Boundary> {
             let (&first, rest) = path.split_first()?;
@@ -1151,7 +1376,10 @@ impl<'a> Parser<'a> {
 
             // Close the innermost boundary block.
             if statement == "}" {
-                open_boundaries.pop();
+                if open_boundaries.pop().is_none() {
+                    return Err(ParseError::UnexpectedToken("C4 closing brace has no open boundary".to_string()));
+                }
+                open_braces.pop();
                 continue;
             }
 
@@ -1159,12 +1387,84 @@ impl<'a> Parser<'a> {
             // line as the call: `Enterprise_Boundary(b, "B") {`. Drop the
             // trailing brace so the argument list parses; the matching `}` is
             // consumed above.
+            let opens = statement.ends_with('{');
             let statement = statement.strip_suffix('{').map(str::trim_end).unwrap_or(statement);
             let (kind, arguments) = split_c4_call(statement)?;
-            let values = parse_c4_arguments(arguments)?;
+            let tokens = parse_c4_arguments(arguments)?;
+            if kind == "UpdateLayoutConfig" {
+                if opens || layout_rows.is_some() {
+                    return Err(ParseError::UnexpectedToken("Invalid or repeated C4 layout configuration".to_string()));
+                }
+                let mut rows = C4LayoutRows { shapes: 4, boundaries: 2 };
+                for (key, value) in c4_options(&tokens, &["c4ShapeInRow", "c4BoundaryInRow"])? {
+                    let count = value.parse::<usize>().ok().filter(|n| (1..=64).contains(n))
+                        .ok_or_else(|| ParseError::UnexpectedToken(format!("Invalid C4 row limit: {key}")))?;
+                    if key == "c4ShapeInRow" { rows.shapes = count; } else { rows.boundaries = count; }
+                }
+                layout_rows = Some(rows);
+                continue;
+            }
+            if kind == "UpdateElementStyle" {
+                let (target, opts) = tokens.split_first().ok_or_else(|| ParseError::UnexpectedToken("C4 element style needs an element id".to_string()))?;
+                if opens || target.named || target.text.is_empty() {
+                    return Err(ParseError::UnexpectedToken("Invalid C4 element style target".to_string()));
+                }
+                let mut style = NodeStyle::default();
+                for (key, value) in c4_options(opts, &["bgColor", "fontColor", "borderColor"])? {
+                    if !is_safe_color(value) {
+                        return Err(ParseError::UnexpectedToken(format!("Invalid C4 element color: {key}")));
+                    }
+                    match key {
+                        "bgColor" => style.fill = Some(value.to_owned()),
+                        "fontColor" => style.color = Some(value.to_owned()),
+                        _ => style.stroke = Some(value.to_owned()),
+                    }
+                }
+                element_styles.push((target.text.clone(), style));
+                continue;
+            }
+            let tag_owner = matches!(kind, "Person" | "Person_Ext" | "System" | "System_Ext" |
+                "SystemDb" | "SystemDb_Ext" | "Container" | "Container_Ext" | "ContainerDb" |
+                "ContainerDb_Ext" | "Component" | "Component_Ext" | "ComponentDb" | "ComponentDb_Ext" |
+                "SystemQueue" | "SystemQueue_Ext" | "ContainerQueue" | "ContainerQueue_Ext" | "ComponentQueue" | "ComponentQueue_Ext");
+            let mut tags = None;
+            let mut values = Vec::with_capacity(tokens.len());
+            for (index, arg) in tokens.into_iter().enumerate() {
+                if kind == "UpdateRelStyle" {
+                    if index >= 2 && !arg.named && arg.text.starts_with('$') {
+                        return Err(ParseError::UnexpectedToken("Quoted C4 relationship style keys are not named arguments".to_string()));
+                    }
+                    values.push(arg.text);
+                } else if arg.named {
+                    match arg.text.strip_prefix('$').and_then(|v| v.split_once('=')) {
+                        Some((key, value)) if key.trim() == "tags" && tag_owner && index >= 2 && tags.is_none() && value.len() <= 256 => {
+                            const SHAPE_TAGS: [&str; 9] = ["person","box","rounded","cylinder","database","db","queue","pipe","component"];
+                            if value.split(',').any(|tag| SHAPE_TAGS.iter().any(|shape|tag.trim().eq_ignore_ascii_case(shape))) {
+                                return Err(ParseError::UnexpectedToken("C4 shape-selection tags are not supported yet".to_string()));
+                            }
+                            tags = Some(Label::sanitize(value.trim()));
+                        }
+                        _ => return Err(ParseError::UnexpectedToken(format!("Unsupported C4 named arguments: {statement}"))),
+                    }
+                } else {
+                    values.push(arg.text);
+                }
+            }
+            if kind == "UpdateRelStyle" {
+                if opens || !(3..=6).contains(&values.len()) || values[0].is_empty() || values[1].is_empty() {
+                    return Err(ParseError::UnexpectedToken(format!("Invalid C4 relationship style: {statement}")));
+                }
+                let appearance = c4_relationship_appearance(&values[2..])?;
+                relationship_styles.push((values[0].clone(), values[1].clone(), appearance));
+                continue;
+            }
+            let metadata = |index: usize| values.get(index).filter(|value| !value.is_empty()).map(|value| Label::sanitize(value));
             // Boundary and deployment-node containers own a braced block.
-            if matches!(kind, "System_Boundary" | "Container_Boundary" | "Enterprise_Boundary" | "Deployment_Node" | "Deployment_Node_L" | "Deployment_Node_R") {
-                if values.len() != 2 || values[0].is_empty() || values[1].is_empty() {
+            if matches!(kind, "Boundary" | "System_Boundary" | "Container_Boundary" | "Enterprise_Boundary" | "Deployment_Node" | "Deployment_Node_L" | "Deployment_Node_R") {
+                let deployment = kind.starts_with("Deployment_Node");
+                let typed = deployment || kind == "Boundary";
+                let maximum = if deployment { 4 } else if typed { 3 } else { 2 };
+                if !(2..=maximum).contains(&values.len()) || values[0].is_empty() || values[1].is_empty() {
                     return Err(ParseError::UnexpectedToken(format!("C4 boundary requires id and label: {}", statement)));
                 }
                 if elements.iter().any(|element: &C4Element| element.id == values[0])
@@ -1176,6 +1476,8 @@ impl<'a> Parser<'a> {
                     kind: kind.to_string(),
                     id: values[0].clone(),
                     label: Label::sanitize(&values[1]),
+                    technology: if typed { metadata(2) } else { None },
+                    description: if deployment { metadata(3) } else { None },
                     elements: Vec::new(),
                     boundaries: Vec::new(),
                 };
@@ -1187,21 +1489,32 @@ impl<'a> Parser<'a> {
                     None => &mut boundaries,
                 };
                 open_boundaries.push(siblings.len());
+                open_braces.push(opens);
                 siblings.push(boundary);
                 continue;
             }
 
-            if kind == "Rel" || kind.starts_with("Rel_") || kind == "BiRel" {
-                if values.len() != 3 || values.iter().any(|value| value.is_empty()) { return Err(ParseError::UnexpectedToken(format!("C4 {} requires from, to, and label: {}", kind, statement))); }
+            if opens {
+                return Err(ParseError::UnexpectedToken(format!("Unsupported C4 block: {statement}")));
+            }
+            if matches!(kind, "Rel" | "BiRel" | "Rel_Back" | "Rel_U" | "Rel_Up" |
+                "Rel_D" | "Rel_Down" | "Rel_L" | "Rel_Left" | "Rel_R" | "Rel_Right") {
+                if !(3..=5).contains(&values.len()) || values[..3].iter().any(|value| value.is_empty()) { return Err(ParseError::UnexpectedToken(format!("C4 {} requires from, to, and label: {}", kind, statement))); }
                 relationships.push(C4Relationship {
                     from: values[0].clone(),
                     to: values[1].clone(),
                     label: Label::sanitize(&values[2]),
+                    technology: metadata(3),
+                    description: metadata(4),
+                    appearance: None,
                     bidirectional: kind == "BiRel",
+                    backward: kind == "Rel_Back",
                 });
                 continue;
             }
-            if !matches!(kind, "Person" | "Person_Ext" | "System" | "System_Ext" | "Container" | "Container_Ext" | "SystemDb" | "SystemDb_Ext" | "ContainerDb" | "ContainerDb_Ext" | "Component" | "Component_Ext" | "ComponentDb" | "ComponentDb_Ext" | "Node" | "Node_L" | "Node_R") || !(2..=3).contains(&values.len()) || values[0].is_empty() || values[1].is_empty() {
+            let with_technology = kind.starts_with("Container") || kind.starts_with("Component");
+            let maximum = if with_technology { 4 } else { 3 };
+            if !matches!(kind, "Person" | "Person_Ext" | "System" | "System_Ext" | "Container" | "Container_Ext" | "SystemDb" | "SystemDb_Ext" | "ContainerDb" | "ContainerDb_Ext" | "Component" | "Component_Ext" | "ComponentDb" | "ComponentDb_Ext" | "SystemQueue" | "SystemQueue_Ext" | "ContainerQueue" | "ContainerQueue_Ext" | "ComponentQueue" | "ComponentQueue_Ext" | "Node" | "Node_L" | "Node_R") || !(2..=maximum).contains(&values.len()) || values[0].is_empty() || values[1].is_empty() {
                 return Err(ParseError::UnexpectedToken(format!("Unsupported C4 element: {}", statement)));
             }
             if boundary_ids.contains(&values[0]) || elements.iter().any(|element: &C4Element| element.id == values[0]) {
@@ -1211,10 +1524,42 @@ impl<'a> Parser<'a> {
                 parent.elements.push(values[0].clone());
                 parent.id.clone()
             });
-            elements.push(C4Element { kind: kind.to_string(), id: values[0].clone(), label: Label::sanitize(&values[1]), description: values.get(2).map(|description| Label::sanitize(description)), container });
+            elements.push(C4Element { kind: kind.to_string(), id: values[0].clone(), label: Label::sanitize(&values[1]), technology: if with_technology { metadata(2) } else { None }, description: metadata(if with_technology { 3 } else { 2 }), tags, style: None, container });
+        }
+        // Retain the shipped brace-less C4 nesting syntax. Only an explicit
+        // opening requires an explicit close at end of input.
+        if open_braces.contains(&true) {
+            return Err(ParseError::UnexpectedToken("C4 boundary is missing a closing brace".to_string()));
+        }
+        for (from, to, style) in relationship_styles {
+            let mut matches = relationships.iter_mut().filter(|edge| edge.from == from && edge.to == to);
+            let Some(edge) = matches.next() else {
+                return Err(ParseError::UnexpectedToken(format!("C4 relationship style target does not exist: {from} → {to}")));
+            };
+            if matches.next().is_some() {
+                return Err(ParseError::UnexpectedToken(format!("C4 relationship style target is ambiguous: {from} → {to}")));
+            }
+            if edge.appearance.is_some() {
+                return Err(ParseError::UnexpectedToken(format!("Duplicate C4 relationship style: {from} → {to}")));
+            }
+            edge.appearance = Some(style);
+        }
+        for (id, style) in element_styles {
+            let el = elements.iter_mut().find(|e| e.id == id)
+                .ok_or_else(|| ParseError::UnexpectedToken(format!("C4 element style target does not exist: {id}")))?;
+            if el.style.is_some() {
+                return Err(ParseError::UnexpectedToken(format!("Duplicate C4 element style: {id}")));
+            }
+            el.style = Some(style);
+        }
+        if layout_rows.is_some() {
+            let ids: std::collections::HashSet<&str> = elements.iter().map(|e| e.id.as_str()).collect();
+            if relationships.iter().any(|rel| !ids.contains(rel.from.as_str()) || !ids.contains(rel.to.as_str())) {
+                return Err(ParseError::UnexpectedToken("C4 row configuration requires declared leaf relationship endpoints".to_string()));
+            }
         }
         if elements.is_empty() { return Err(ParseError::EmptyInput); }
-        Ok(DiagramAst::C4(C4Ast { diagram_kind: diagram_kind.to_string(), title, elements, relationships, boundaries }))
+        Ok(DiagramAst::C4(C4Ast { diagram_kind: diagram_kind.to_string(), title, elements, relationships, layout_rows, boundaries }))
     }
 
     fn parse_zenuml(&self) -> Result<DiagramAst, ParseError> {
@@ -1405,8 +1750,14 @@ impl<'a> Parser<'a> {
                 y_range = range;
                 continue;
             }
-            let (kind, values) = if let Some(value) = statement.strip_prefix("bar ") { (XySeriesKind::Bar, parse_xy_values(value)?) } else if let Some(value) = statement.strip_prefix("line ") { (XySeriesKind::Line, parse_xy_values(value)?) } else { return Err(ParseError::UnexpectedToken(format!("Unsupported XY chart statement: {}", statement))); };
-            series.push(XySeries { kind, values });
+            let (kind, data) = if let Some(value) = statement.strip_prefix("bar ") {
+                (XySeriesKind::Bar, value)
+            } else if let Some(value) = statement.strip_prefix("line ") {
+                (XySeriesKind::Line, value)
+            } else {
+                return Err(ParseError::UnexpectedToken(format!("Unsupported XY chart statement: {statement}")));
+            };
+            series.push(parse_xy_series(data, kind)?);
         }
         // Both axes are optional in Mermaid; missing axes derive from the data.
         let series_max_length = series.iter().map(|item| item.values.len()).max().unwrap_or(0);
@@ -1586,7 +1937,7 @@ impl<'a> Parser<'a> {
                 points.push(parse_quadrant_point(statement, &class_defs)?);
             }
         }
-        Ok(DiagramAst::Quadrant(QuadrantAst { title, x_axis, y_axis, quadrants, points }))
+        Ok(DiagramAst::Quadrant(QuadrantAst { title, x_axis, y_axis, quadrants, points, options: None }))
     }
 
     fn parse_architecture(&self) -> Result<DiagramAst, ParseError> {
@@ -1716,6 +2067,8 @@ impl<'a> Parser<'a> {
         }
 
         let mut nodes: Vec<TreemapNode> = Vec::new();
+        let mut style_names = Vec::new();
+        let mut classes = std::collections::HashMap::<String, NodeStyle>::new();
         let mut parents: Vec<String> = Vec::new();
         // Hierarchy depth is inferred from relative indentation rather than a
         // fixed four-space step: AI output commonly uses two spaces. A deeper
@@ -1723,6 +2076,25 @@ impl<'a> Parser<'a> {
         // shallower indent closes levels until it matches an open one.
         let mut indent_stack: Vec<usize> = Vec::new();
         for line in lines {
+            if let Some(rule) = line.trim().strip_prefix("classDef").filter(|r|r.starts_with(char::is_whitespace)) {
+                let (id, declarations) = rule.trim().split_once(char::is_whitespace)
+                    .ok_or_else(|| ParseError::UnexpectedToken("Treemap classDef requires a name and styles.".to_string()))?;
+                if !block_identifier(id) || classes.contains_key(id) {
+                    return Err(ParseError::UnexpectedToken(format!("Invalid or duplicate Treemap class: {id}")));
+                }
+                let property_text = declarations.trim().trim_end_matches(';');
+                let mut keys = std::collections::HashSet::new();
+                for property in property_text.split(',') {
+                    let (key, _) = property.split_once(':')
+                        .ok_or_else(|| ParseError::UnexpectedToken(format!("Invalid Treemap style: {property}")))?;
+                    let key = key.trim();
+                    if !matches!(key, "fill" | "color" | "stroke" | "stroke-width") || !keys.insert(key) {
+                        return Err(ParseError::UnexpectedToken(format!("Unsupported or repeated Treemap style: {key}")));
+                    }
+                }
+                classes.insert(id.to_owned(), parse_class_style_properties(property_text)?);
+                continue;
+            }
             if line.contains('\t') {
                 return Err(ParseError::UnexpectedToken("Treemap indentation must use spaces.".to_string()));
             }
@@ -1747,7 +2119,7 @@ impl<'a> Parser<'a> {
                 Some(_) => unreachable!("indent stack invariant"),
             };
 
-            let (label, value) = parse_treemap_entry(line.trim())?;
+            let (label, value, style_name) = parse_treemap_entry(line.trim())?;
             if nodes.iter().any(|node| node.label == label) {
                 return Err(ParseError::UnexpectedToken(format!("Treemap labels must be unique: {}", label)));
             }
@@ -1759,13 +2131,21 @@ impl<'a> Parser<'a> {
             }
             parents.truncate(depth);
             parents.push(label.as_str().to_string());
-            nodes.push(TreemapNode { label, value, parent });
+            nodes.push(TreemapNode { label, value, parent, style: None });
+            style_names.push(style_name);
         }
 
         if nodes.is_empty() || !nodes.iter().any(|node| node.value.is_some()) {
             return Err(ParseError::EmptyInput);
         }
-        Ok(DiagramAst::Treemap(TreemapAst { nodes }))
+        for (node, style) in nodes.iter_mut().zip(style_names) {
+            if let Some(style) = style {
+                node.style = Some(classes.get(&style).cloned().ok_or_else(|| {
+                    ParseError::UnexpectedToken(format!("Unknown Treemap class: {style}"))
+                })?);
+            }
+        }
+        Ok(DiagramAst::Treemap(TreemapAst { nodes, options: None }))
     }
 
     fn parse_radar(&self) -> Result<DiagramAst, ParseError> {
@@ -1775,6 +2155,7 @@ impl<'a> Parser<'a> {
         }
 
         let mut title = Label::default();
+        let mut show_legend = None;
         let mut axes = Vec::new();
         let mut curves = Vec::new();
         let mut min = 0.0;
@@ -1785,8 +2166,8 @@ impl<'a> Parser<'a> {
         for line in lines {
             let statement = line.trim();
             if let Some(value) = statement.strip_prefix("title ") {
-                if value.trim().is_empty() {
-                    return Err(ParseError::UnexpectedToken("Radar titles cannot be empty.".to_string()));
+                if !title.is_empty() || value.trim().is_empty() {
+                    return Err(ParseError::UnexpectedToken("Radar titles must be non-empty and declared once.".to_string()));
                 }
                 title = Label::sanitize(value.trim().trim_matches('"'));
             } else if let Some(value) = statement.strip_prefix("axis ") {
@@ -1826,6 +2207,15 @@ impl<'a> Parser<'a> {
                         "Radar graticule must be circle or polygon: {}", other
                     ))),
                 };
+            } else if let Some(value) = statement.strip_prefix("showLegend ") {
+                if show_legend.is_some() {
+                    return Err(ParseError::UnexpectedToken("Radar showLegend must be declared once.".into()));
+                }
+                show_legend = match value.trim() {
+                    "true" => Some(true),
+                    "false" => Some(false),
+                    _ => return Err(ParseError::UnexpectedToken("Radar showLegend must be true or false.".into())),
+                };
             } else if let Some(value) = statement.strip_prefix("ticks ") {
                 ticks = value.trim().parse::<u32>().ok().filter(|count| (1..=20).contains(count))
                     .ok_or_else(|| ParseError::UnexpectedToken(format!("Radar ticks must be an integer from 1 to 20: {}", statement)))?;
@@ -1847,7 +2237,7 @@ impl<'a> Parser<'a> {
         if max <= min {
             return Err(ParseError::UnexpectedToken("Radar max must be greater than min.".to_string()));
         }
-        Ok(DiagramAst::Radar(RadarAst { title, axes, curves, min, max, graticule, ticks }))
+        Ok(DiagramAst::Radar(RadarAst { title, axes, curves, min, max, graticule, ticks, show_legend: show_legend.unwrap_or(true) }))
     }
 
     fn parse_packet(&self) -> Result<DiagramAst, ParseError> {
@@ -1879,8 +2269,9 @@ impl<'a> Parser<'a> {
                     .ok_or_else(|| ParseError::UnexpectedToken(format!("Packet field range exceeds supported bit positions: {}", statement)))?;
                 (next_bit, end)
             } else {
-                let (start, end) = range.trim().split_once('-')
-                    .ok_or_else(|| ParseError::UnexpectedToken(format!("Packet ranges must use start-end or +width syntax: {}", statement)))?;
+                let range = range.trim();
+                // A bare number denotes one specific bit, independent of display order.
+                let (start, end) = range.split_once('-').unwrap_or((range, range));
                 let start = start.trim().parse::<u32>().map_err(|_| ParseError::UnexpectedToken(format!("Packet range starts must be non-negative integers: {}", statement)))?;
                 let end = end.trim().parse::<u32>().map_err(|_| ParseError::UnexpectedToken(format!("Packet range ends must be non-negative integers: {}", statement)))?;
                 if end < start {
@@ -1900,30 +2291,75 @@ impl<'a> Parser<'a> {
         if fields.is_empty() {
             return Err(ParseError::EmptyInput);
         }
-        Ok(DiagramAst::Packet(PacketAst { title, fields }))
+        Ok(DiagramAst::Packet(PacketAst { title, fields, options: None }))
     }
 
     fn parse_venn(&self) -> Result<DiagramAst, ParseError> {
+        enum Region { Set(usize), Union(usize) }
+        let error = |message: &str| ParseError::UnexpectedToken(message.to_owned());
         let mut lines = self.input.lines().filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with("%%"));
-        if !matches!(lines.next().map(str::trim), Some("venn") | Some("venn-beta")) { return Err(ParseError::UnexpectedToken("Venn diagrams must start with venn or venn-beta.".to_string())); }
-        let mut title = Label::default(); let mut sets = Vec::new(); let mut unions = Vec::new();
+        if !matches!(lines.next().map(str::trim), Some("venn") | Some("venn-beta")) {
+            return Err(error("Venn diagrams must start with venn or venn-beta."));
+        }
+        let mut title = Label::default();
+        let mut sets: Vec<VennSet> = Vec::new();
+        let mut unions: Vec<VennUnion> = Vec::new();
+        let mut parent = None;
+        let mut ids = std::collections::HashSet::new();
+        let mut note_count = 0;
         for line in lines {
             let statement = line.trim();
-            if let Some(value) = statement.strip_prefix("title ") { if value.trim().is_empty() || !title.is_empty() { return Err(ParseError::UnexpectedToken(format!("Venn titles must be non-empty and declared once: {}", statement))); } title = Label::sanitize(value.trim().trim_matches('"')); continue; }
-            if let Some(value) = statement.strip_prefix("set ") {
-                let (id, label) = parse_venn_named(value, "set")?;
-                if sets.iter().any(|set: &VennSet| set.id == id) { return Err(ParseError::UnexpectedToken(format!("Duplicate Venn set: {}", id))); }
-                sets.push(VennSet { id, label }); continue;
-            }
-            if let Some(value) = statement.strip_prefix("union ") {
-                let (names, label) = parse_venn_named(value, "union")?;
+            let indent = line.len() - line.trim_start().len();
+            if let Some(value) = statement.strip_prefix("title ") {
+                if value.trim().is_empty() || !title.is_empty() {
+                    return Err(error("Venn titles must be non-empty and declared once."));
+                }
+                title = Label::sanitize(value.trim().trim_matches('"'));
+                parent = None;
+            } else if let Some(value) = statement.strip_prefix("set ") {
+                let (id, label, size) = parse_venn_named(value, "set")?;
+                if !ids.insert(id.clone()) {
+                    return Err(error("Venn set and text identifiers must be unique."));
+                }
+                parent = Some((indent, Region::Set(sets.len())));
+                sets.push(VennSet { id, label, size, notes: Vec::new() });
+            } else if let Some(value) = statement.strip_prefix("union ") {
+                let (names, label, size) = parse_venn_named(value, "union")?;
                 let names = names.split(',').map(str::trim).filter(|name| !name.is_empty()).map(ToString::to_string).collect::<Vec<_>>();
-                if names.len() < 2 || names.iter().any(|name| !block_identifier(name)) || names.iter().any(|name| !sets.iter().any(|set| set.id == *name)) { return Err(ParseError::UnexpectedToken(format!("Venn unions require two or more declared set identifiers: {}", statement))); }
-                unions.push(VennUnion { sets: names, label }); continue;
+                if names.len() < 2 || names.iter().any(|name| !block_identifier(name)) ||
+                    names.iter().any(|name| !sets.iter().any(|set| set.id == *name)) {
+                    return Err(error("Venn unions require two or more declared set identifiers."));
+                }
+                parent = Some((indent, Region::Union(unions.len())));
+                unions.push(VennUnion { sets: names, label, size, notes: Vec::new() });
+            } else if let Some(value) = statement.strip_prefix("text ") {
+                let Some((owner_indent, region)) = &parent else {
+                    return Err(error("Venn text must follow its set or union."));
+                };
+                if indent <= *owner_indent {
+                    return Err(error("Indent Venn text below its owning set or union."));
+                }
+                let (id, label, size) = parse_venn_named(value, "text")?;
+                if !value.contains('[') || !block_identifier(&id) || size.is_some() ||
+                    label.chars().count() > 1024 || note_count >= 64 {
+                    return Err(error("Venn text needs id[\"Label\"] without a size (max 64 notes)."));
+                }
+                if !ids.insert(id.clone()) {
+                    return Err(error("Venn set and text identifiers must be unique."));
+                }
+                let notes = match region {
+                    Region::Set(index) => &mut sets[*index].notes,
+                    Region::Union(index) => &mut unions[*index].notes,
+                };
+                if notes.len() >= 16 { return Err(error("At most 16 Venn notes can belong to one region.")); }
+                notes.push(VennAnnotation { id, label });
+                note_count += 1;
+            } else {
+                return Err(ParseError::UnexpectedToken(format!("Unsupported Venn statement: {}", statement)));
             }
-            return Err(ParseError::UnexpectedToken(format!("Unsupported Venn statement: {}", statement)));
         }
         if sets.len() < 2 { return Err(ParseError::EmptyInput); }
+        validate_venn_sizes(&sets, &unions)?;
         Ok(DiagramAst::Venn(VennAst { title, sets, unions }))
     }
 
@@ -2066,18 +2502,32 @@ impl<'a> Parser<'a> {
 
     fn parse_wardley(&self) -> Result<DiagramAst, ParseError> {
         let mut lines = self.input.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with("%%"));
-        if !matches!(lines.next(), Some("wardley") | Some("wardley-beta")) {
-            return Err(ParseError::UnexpectedToken("Wardley maps must start with wardley or wardley-beta.".to_string()));
-        }
+        let visibility_first = match lines.next() {
+            Some("wardley-beta") => true,
+            Some("wardley") => false,
+            _ => return Err(ParseError::UnexpectedToken("Wardley maps must start with wardley or wardley-beta.".to_string())),
+        };
+        let coordinate_order = if visibility_first { "[visibility, evolution]" } else { "[evolution, visibility]" };
 
         let mut title = Label::default();
         let mut components = Vec::new();
         let mut dependencies = Vec::new();
         let mut evolutions: Vec<WardleyEvolution> = Vec::new();
+        let mut notes = Vec::new();
         for line in lines {
+            let line = if visibility_first { wardley_without_comment(line) } else { line };
+            if line.is_empty() {
+                continue;
+            }
             if let Some(value) = line.strip_prefix("title ") {
                 title = Label::sanitize(value.trim().trim_matches('"'));
                 continue;
+            }
+            if visibility_first {
+                if let Some(value) = line.strip_prefix("note").filter(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace)) {
+                    notes.push(wardley_take_note(value.trim_start())?);
+                    continue;
+                }
             }
             // `evolve Component 0.85 [Evolved Label]`: target x required,
             // optional quoted label. The component must be declared before
@@ -2107,29 +2557,40 @@ impl<'a> Parser<'a> {
                 (true, value)
             } else if let Some(value) = line.strip_prefix("component ") {
                 (false, value)
-            } else if let Some((from, to)) = line.split_once("->") {
-                dependencies.push(WardleyDependency { from: wardley_name(from), to: wardley_name(to) });
-                continue;
             } else {
-                return Err(ParseError::UnexpectedToken(format!("Unsupported Wardley statement: {}", line)));
+                let link = if visibility_first {
+                    wardley_beta_link(line)?
+                } else {
+                    line.split_once("->").map(|(from, to)| WardleyDependency {
+                        from: wardley_name(from), to: wardley_name(to), kind: None, label: None,
+                    })
+                };
+                let Some(link) = link else {
+                    return Err(ParseError::UnexpectedToken(format!("Unsupported Wardley statement: {}", line)));
+                };
+                dependencies.push(link);
+                continue;
             };
 
+            let invalid_pair = || ParseError::UnexpectedToken(format!("Wardley components require {coordinate_order} coordinates: {line}"));
+            let (value, label_offset) = if visibility_first { wardley_component_offset(value)? } else { (value, None) };
             let (name, coordinates) = value.rsplit_once('[')
                 .and_then(|(name, coordinates)| coordinates.strip_suffix(']').map(|coordinates| (name.trim(), coordinates)))
-                .ok_or_else(|| ParseError::UnexpectedToken(format!("Wardley components require [evolution, visibility] coordinates: {}", line)))?;
-            let coordinates = coordinates.split(',').map(str::trim).collect::<Vec<_>>();
-            if coordinates.len() != 2 {
-                return Err(ParseError::UnexpectedToken(format!("Wardley components require [evolution, visibility] coordinates: {}", line)));
-            }
-            let x = coordinates[0].parse::<f64>().ok().filter(|value| value.is_finite() && (0.0..=1.0).contains(value))
-                .ok_or_else(|| ParseError::UnexpectedToken(format!("Wardley evolution must be between 0 and 1: {}", line)))?;
-            let y = coordinates[1].parse::<f64>().ok().filter(|value| value.is_finite() && (0.0..=1.0).contains(value))
-                .ok_or_else(|| ParseError::UnexpectedToken(format!("Wardley visibility must be between 0 and 1: {}", line)))?;
+                .ok_or_else(invalid_pair)?;
+            let (first, second) = coordinates.split_once(',').filter(|(_, second)| !second.contains(','))
+                .ok_or_else(invalid_pair)?;
+            // Mermaid/OWM lists visibility (Y) first; native Wardley historically lists X first.
+            let (evolution, visibility) = if visibility_first { (second, first) } else { (first, second) };
+            let axis = |field: &str, value: &str| value.trim().parse::<f64>().ok()
+                .filter(|value| (0.0..=1.0).contains(value))
+                .ok_or_else(|| ParseError::UnexpectedToken(format!("Wardley {field} must be between 0 and 1: {line}")));
+            let x = axis("evolution", evolution)?;
+            let y = axis("visibility", visibility)?;
             let id = wardley_name(name);
             if id.is_empty() || components.iter().any(|component: &WardleyComponent| component.id == id) {
                 return Err(ParseError::UnexpectedToken(format!("Wardley component names must be unique and non-empty: {}", line)));
             }
-            components.push(WardleyComponent { id: id.clone(), label: Label::sanitize(&id), x, y, anchor: kind });
+            components.push(WardleyComponent { id: id.clone(), label: Label::sanitize(&id), x, y, anchor: kind, label_offset });
         }
 
         if components.is_empty() || dependencies.iter().any(|dependency: &WardleyDependency| !components.iter().any(|component| component.id == dependency.from) || !components.iter().any(|component| component.id == dependency.to)) {
@@ -2143,7 +2604,7 @@ impl<'a> Parser<'a> {
                 )));
             }
         }
-        Ok(DiagramAst::Wardley(WardleyAst { title, components, dependencies, evolutions }))
+        Ok(DiagramAst::Wardley(WardleyAst { title, components, dependencies, evolutions, notes }))
     }
 
     fn parse_cynefin(&self) -> Result<DiagramAst, ParseError> {
@@ -2283,7 +2744,6 @@ impl<'a> Parser<'a> {
             )));
         }
 
-        let subgraph_ids = collect_subgraph_ids(self.input);
         let dir_value = self.expect(TokenType::Direction)?;
         let direction = match dir_value.as_str() {
             "TD" | "TB" => FlowDirection::TD,
@@ -2296,7 +2756,7 @@ impl<'a> Parser<'a> {
         let mut nodes: Vec<Node> = Vec::new();
         let mut edges: Vec<Edge> = Vec::new();
         let mut subgraphs: Vec<Subgraph> = Vec::new();
-        let mut seen_nodes: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut node_indices = FlowchartNodeIndices::new();
         let mut class_definitions = std::collections::HashMap::<String, NodeStyle>::new();
         let mut class_assignments = Vec::<(Vec<String>, String, bool)>::new();
         let mut link_styles = Vec::<LinkStyle>::new();
@@ -2328,7 +2788,7 @@ impl<'a> Parser<'a> {
                     match self.current().value.as_str() {
                         "subgraph" => {
                             let sg =
-                                self.parse_subgraph(&mut nodes, &mut edges, &mut seen_nodes, &mut class_definitions, &mut class_assignments)?;
+                                self.parse_subgraph(&mut nodes, &mut edges, &mut node_indices, &mut class_definitions, &mut class_assignments)?;
                             subgraphs.push(sg);
                         }
                         "classDef" => {
@@ -2338,7 +2798,7 @@ impl<'a> Parser<'a> {
                             self.parse_flowchart_class_assignment(&mut class_assignments)?;
                         }
                         "style" => {
-                            self.parse_flowchart_style_statement(&mut nodes, &mut seen_nodes)?;
+                            self.parse_flowchart_style_statement(&mut nodes, &node_indices)?;
                         }
                         "linkStyle" => {
                             self.parse_flowchart_link_style(&mut link_styles)?;
@@ -2359,7 +2819,7 @@ impl<'a> Parser<'a> {
                     }
                 }
                 TokenType::NodeId => {
-                    self.parse_flowchart_statement(&mut nodes, &mut edges, &mut seen_nodes, &mut class_assignments)?;
+                    self.parse_flowchart_statement(&mut nodes, &mut edges, &mut node_indices, &mut class_assignments)?;
                 }
                 _ => {
                     // Skip unknown tokens
@@ -2369,9 +2829,15 @@ impl<'a> Parser<'a> {
             previous_was_class_definition = current_is_class_definition;
         }
 
-        // Subgraph ids act as containers, never as concrete nodes: drop any
-        // node auto-created by an edge referencing a subgraph id.
-        nodes.retain(|node| !subgraph_ids.contains(&node.id));
+        // Resolve container IDs from parsed declarations so a compact heading,
+        // a nested declaration, or a forward reference cannot become a node.
+        let mut subgraph_ids = std::collections::HashSet::new();
+        let mut pending: Vec<_> = subgraphs.iter().collect();
+        while let Some(group) = pending.pop() {
+            subgraph_ids.extend(group.id.as_deref());
+            pending.extend(&group.subgraphs);
+        }
+        nodes.retain(|node| !subgraph_ids.contains(node.id.as_str()));
 
         let mut flowchart = FlowchartAst {
             direction,
@@ -2555,16 +3021,16 @@ impl<'a> Parser<'a> {
     fn parse_flowchart_style_statement(
         &mut self,
         nodes: &mut [Node],
-        seen_nodes: &mut std::collections::HashSet<String>,
+        node_indices: &FlowchartNodeIndices,
     ) -> Result<(), ParseError> {
         self.advance(); // consume "style"
         let node_id = self.expect(TokenType::NodeId)?;
         let style = self.parse_flowchart_style_properties("style")?;
 
-        if !seen_nodes.contains(&node_id) || !nodes.iter().any(|node| node.id == node_id) {
+        let Some(&index) = node_indices.get(&node_id) else {
             return Err(ParseError::UnexpectedToken(format!("Unknown flowchart style node: {}", node_id)));
-        }
-        let node = nodes.iter_mut().find(|node| node.id == node_id).unwrap();
+        };
+        let node = &mut nodes[index];
         let node_style = node.style.get_or_insert(NodeStyle::default());
         if style.fill.is_some() { node_style.fill = style.fill; }
         if style.stroke.is_some() { node_style.stroke = style.stroke; }
@@ -2630,11 +3096,23 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn parse_subgraph_direction(&mut self) -> Result<SubgraphDirection, ParseError> {
+        let value = self.expect(TokenType::Direction)?;
+        match value.as_str() {
+            "TD" => Ok(SubgraphDirection::TD),
+            "TB" => Ok(SubgraphDirection::TB),
+            "BT" => Ok(SubgraphDirection::BT),
+            "LR" => Ok(SubgraphDirection::LR),
+            "RL" => Ok(SubgraphDirection::RL),
+            _ => Err(ParseError::UnexpectedToken(format!("Invalid subgraph direction: {}", value))),
+        }
+    }
+
     fn parse_subgraph(
         &mut self,
         nodes: &mut Vec<Node>,
         edges: &mut Vec<Edge>,
-        seen_nodes: &mut std::collections::HashSet<String>,
+        node_indices: &mut FlowchartNodeIndices,
         class_definitions: &mut std::collections::HashMap<String, NodeStyle>,
         class_assignments: &mut Vec<(Vec<String>, String, bool)>,
     ) -> Result<Subgraph, ParseError> {
@@ -2685,13 +3163,16 @@ impl<'a> Parser<'a> {
             String::new()
         };
 
-        // Optional direction after title
-        if self.current().ty == TokenType::Direction {
-            self.advance();
-        }
+        // The compact native form is kept as an explicit local direction.
+        let mut direction = if self.current().ty == TokenType::Direction {
+            Some(self.parse_subgraph_direction()?)
+        } else {
+            None
+        };
 
         let mut sg_nodes: Vec<String> = Vec::new();
         let mut sg_subgraphs: Vec<Subgraph> = Vec::new();
+        let mut write_scope = SubgraphWriteScope { start: edges.len(), direct: Vec::new() };
         let mut previous_was_class_definition = false;
 
         while self.current().ty != TokenType::Eof {
@@ -2722,30 +3203,29 @@ impl<'a> Parser<'a> {
             match self.current().ty {
                 TokenType::Keyword => {
                     if self.current().value == "subgraph" {
-                        let nested = self.parse_subgraph(nodes, edges, seen_nodes, class_definitions, class_assignments)?;
+                        let nested = self.parse_subgraph(nodes, edges, node_indices, class_definitions, class_assignments)?;
                         sg_subgraphs.push(nested);
                     } else if self.current().value == "classDef" {
                         self.parse_flowchart_class_definition(class_definitions)?;
                     } else if self.current().value == "class" {
                         self.parse_flowchart_class_assignment(class_assignments)?;
                     } else if self.current().value == "style" {
-                        self.parse_flowchart_style_statement(nodes, seen_nodes)?;
+                        self.parse_flowchart_style_statement(nodes, node_indices)?;
                     } else if self.current().value == "linkStyle" {
                         // linkStyle inside subgraphs applies globally anyway.
                         self.skip_statement();
                     } else if self.current().value == "direction" {
-                        // direction LR inside subgraph — consume and skip
-                        self.advance(); // consume "direction"
-                        if self.current().ty == TokenType::Direction {
-                            self.advance(); // consume direction value
-                        }
+                        self.advance();
+                        direction = Some(self.parse_subgraph_direction()?);
                     } else {
                         self.skip_statement();
                     }
                 }
                 TokenType::NodeId => {
+                    let first_edge = edges.len();
                     let referenced =
-                        self.parse_flowchart_statement(nodes, edges, seen_nodes, class_assignments)?;
+                        self.parse_flowchart_statement(nodes, edges, node_indices, class_assignments)?;
+                    write_scope.direct.extend(first_edge..edges.len());
                     // Track every node id referenced by statements in this
                     // subgraph so container membership is complete.
                     for id in referenced {
@@ -2764,8 +3244,10 @@ impl<'a> Parser<'a> {
         Ok(Subgraph {
             title: Label::sanitize(&title),
             id: declared_id,
+            direction,
             nodes: sg_nodes,
             subgraphs: sg_subgraphs,
+            write_scope: Some(write_scope),
             icon: None,
         })
     }
@@ -2779,28 +3261,33 @@ impl<'a> Parser<'a> {
         skipped
     }
 
-    fn add_node_if_new(
+    /// Preserve the first node position while applying only explicitly supplied fields.
+    fn upsert_flowchart_node(
         nodes: &mut Vec<Node>,
-        seen: &mut std::collections::HashSet<String>,
-        id: String,
+        node_indices: &mut FlowchartNodeIndices,
+        id: &str,
         label: Option<Label>,
-        shape: NodeShape,
+        shape: Option<NodeShape>,
     ) {
-        if !seen.contains(&id) {
-            nodes.push(Node {
-                id: id.clone(),
-                label,
-                shape,
-                classes: Vec::new(),
-                styles: Vec::new(),
-                style: None,
-                icon: None,
-            });
-            seen.insert(id);
+        if let Some(&index) = node_indices.get(id) {
+            let node = &mut nodes[index];
+            if let Some(label) = label { node.label = Some(label); }
+            if let Some(shape) = shape { node.shape = shape; }
+            return;
         }
+        node_indices.insert(id.to_owned(), nodes.len());
+        nodes.push(Node {
+            id: id.to_owned(),
+            label,
+            shape: shape.unwrap_or(NodeShape::Rect),
+            classes: Vec::new(),
+            styles: Vec::new(),
+            style: None,
+            icon: None,
+        });
     }
 
-    fn parse_node_shape_and_label(&mut self) -> (NodeShape, Option<String>) {
+    fn parse_node_shape_and_label(&mut self) -> (Option<NodeShape>, Option<String>) {
         // Asymmetric shape: >text] — in Mermaid, > opens and ] closes
         if self.current().ty == TokenType::AngleClose {
             self.advance(); // consume >
@@ -2815,7 +3302,7 @@ impl<'a> Parser<'a> {
             if self.current().ty == TokenType::BracketClose {
                 self.advance();
             }
-            return (NodeShape::Asymmetric, label);
+            return (Some(NodeShape::Asymmetric), label);
         }
 
         // Square brackets: [text], [[subroutine]], [(cylinder)], [/parallelogram/], [\trapezoid\]
@@ -2837,7 +3324,7 @@ impl<'a> Parser<'a> {
                         self.advance();
                     }
                     let label = (!inner_label.is_empty()).then_some(inner_label);
-                    return (NodeShape::Cylinder, label);
+                    return (Some(NodeShape::Cylinder), label);
                 }
                 // Parallelogram: label starts with /
                 if label_val.starts_with('/') {
@@ -2857,7 +3344,7 @@ impl<'a> Parser<'a> {
                     } else {
                         Some(inner_label)
                     };
-                    return (NodeShape::Parallelogram, label);
+                    return (Some(NodeShape::Parallelogram), label);
                 }
                 // Check for trapezoid: label starts with \
                 if label_val.starts_with('\\') {
@@ -2877,7 +3364,7 @@ impl<'a> Parser<'a> {
                     } else {
                         Some(inner_label)
                     };
-                    return (NodeShape::Trapezoid, label);
+                    return (Some(NodeShape::Trapezoid), label);
                 }
                 // Check for subroutine: label starts with [
                 if label_val.starts_with('[') {
@@ -2896,7 +3383,7 @@ impl<'a> Parser<'a> {
                     } else {
                         Some(inner_label)
                     };
-                    return (NodeShape::Subroutine, label);
+                    return (Some(NodeShape::Subroutine), label);
                 }
                 // Regular rect: [text]
                 self.advance(); // consume the Label token
@@ -2908,13 +3395,13 @@ impl<'a> Parser<'a> {
                 if self.current().ty == TokenType::BracketClose {
                     self.advance();
                 }
-                return (NodeShape::Rect, label);
+                return (Some(NodeShape::Rect), label);
             }
             // Empty brackets: []
             if self.current().ty == TokenType::BracketClose {
                 self.advance();
             }
-            return (NodeShape::Rect, None);
+            return (Some(NodeShape::Rect), None);
         }
 
         // Parentheses: (text) rounded, ((text)) circle, (((text))) double circle,
@@ -2946,7 +3433,7 @@ impl<'a> Parser<'a> {
                         self.advance();
                     }
                     let label = (!inner_label.is_empty()).then_some(inner_label);
-                    return (NodeShape::Stadium, label);
+                    return (Some(NodeShape::Stadium), label);
                 }
             }
 
@@ -2976,7 +3463,7 @@ impl<'a> Parser<'a> {
                 NodeShape::Rounded
             };
 
-            return (shape, label_val);
+            return (Some(shape), label_val);
         }
 
         // Curly braces: {text} for diamond or {{text}} for hexagon
@@ -3007,10 +3494,10 @@ impl<'a> Parser<'a> {
                 NodeShape::Diamond
             };
 
-            return (shape, label_val);
+            return (Some(shape), label_val);
         }
 
-        (NodeShape::Rect, None)
+        (None, None)
     }
 
     fn count_and_consume_paren_closes(&mut self) -> usize {
@@ -3085,7 +3572,7 @@ impl<'a> Parser<'a> {
     fn parse_node_occurrence(
         &mut self,
         nodes: &mut Vec<Node>,
-        seen_nodes: &mut std::collections::HashSet<String>,
+        node_indices: &mut FlowchartNodeIndices,
         class_assignments: &mut Vec<(Vec<String>, String, bool)>,
     ) -> Result<String, ParseError> {
         let node_id = self.expect(TokenType::NodeId)?;
@@ -3093,14 +3580,14 @@ impl<'a> Parser<'a> {
         // Expanded shape syntax: `A@{ shape: stadium, label: "Start" }`
         if self.current().ty == TokenType::Unknown && self.current().value == "@" {
             let (shape, label) = self.parse_expanded_shape()?;
-            Self::add_node_if_new(nodes, seen_nodes, node_id.clone(), label, shape);
+            Self::upsert_flowchart_node(nodes, node_indices, &node_id, label, Some(shape));
             self.parse_inline_class_assignment(&node_id, class_assignments)?;
             return Ok(node_id);
         }
 
         let (shape, label) = self.parse_node_shape_and_label();
         let label = label.map(|text| Label::sanitize(&text));
-        Self::add_node_if_new(nodes, seen_nodes, node_id.clone(), label, shape);
+        Self::upsert_flowchart_node(nodes, node_indices, &node_id, label, shape);
         self.parse_inline_class_assignment(&node_id, class_assignments)?;
         Ok(node_id)
     }
@@ -3191,13 +3678,13 @@ impl<'a> Parser<'a> {
     fn parse_node_list(
         &mut self,
         nodes: &mut Vec<Node>,
-        seen_nodes: &mut std::collections::HashSet<String>,
+        node_indices: &mut FlowchartNodeIndices,
         class_assignments: &mut Vec<(Vec<String>, String, bool)>,
     ) -> Result<Vec<String>, ParseError> {
-        let mut list = vec![self.parse_node_occurrence(nodes, seen_nodes, class_assignments)?];
+        let mut list = vec![self.parse_node_occurrence(nodes, node_indices, class_assignments)?];
         while self.current().ty == TokenType::Ampersand {
             self.advance();
-            list.push(self.parse_node_occurrence(nodes, seen_nodes, class_assignments)?);
+            list.push(self.parse_node_occurrence(nodes, node_indices, class_assignments)?);
         }
         Ok(list)
     }
@@ -3233,7 +3720,10 @@ impl<'a> Parser<'a> {
         match arrow1 {
             "--" => matches!(arrow2, "--" | "-->"),
             "==" => matches!(arrow2, "==" | "==>"),
-            "-." => arrow2.starts_with('.'),
+            "-." => {
+                let shaft = arrow2.strip_suffix('>').unwrap_or(arrow2);
+                shaft.strip_suffix('-').is_some_and(|dots| !dots.is_empty() && dots.bytes().all(|c| c == b'.'))
+            }
             _ => {
                 // Extended line forms keep the label only when both sides match,
                 // e.g. `A --- text --- B`.
@@ -3247,10 +3737,10 @@ impl<'a> Parser<'a> {
         &mut self,
         nodes: &mut Vec<Node>,
         edges: &mut Vec<Edge>,
-        seen_nodes: &mut std::collections::HashSet<String>,
+        node_indices: &mut FlowchartNodeIndices,
         class_assignments: &mut Vec<(Vec<String>, String, bool)>,
     ) -> Result<Vec<String>, ParseError> {
-        let mut referenced = self.parse_node_list(nodes, seen_nodes, class_assignments)?;
+        let mut referenced = self.parse_node_list(nodes, node_indices, class_assignments)?;
         let mut sources = referenced.clone();
 
         loop {
@@ -3331,17 +3821,21 @@ impl<'a> Parser<'a> {
             // Inline label form: `A -- text --> B` — the words between the two
             // arrow runs are the label, not a node. The closing arrow run
             // decides the line style and arrowhead.
-            if self.current().ty == TokenType::NodeId
-                && self
-                    .tokens
-                    .get(self.pos + 1)
-                    .is_some_and(|token| token.ty == TokenType::Arrow)
-                && Self::is_inline_edge_label(&arrow, &self.tokens[self.pos + 1].value)
+            let label_start = self.pos;
+            let mut closing = label_start;
+            while self.tokens.get(closing).is_some_and(|token| token.ty == TokenType::NodeId) {
+                closing += 1;
+                if arrow != "-." { break; }
+            }
+            if closing > label_start
+                && self.tokens.get(closing).is_some_and(|token| {
+                    token.ty == TokenType::Arrow && Self::is_inline_edge_label(&arrow, &token.value)
+                })
             {
-                let text = Label::sanitize(self.current().value.trim());
-                self.advance(); // consume label word
-                let closing_arrow = self.current().value.clone();
-                self.advance(); // consume closing arrow run
+                let text = Label::sanitize(&self.tokens[label_start..closing].iter()
+                    .map(|token| token.value.trim()).collect::<Vec<_>>().join(" "));
+                let closing_arrow = self.tokens[closing].value.clone();
+                self.pos = closing + 1;
                 let edge_label = Some(match edge_label {
                     Some(pipe_label) => Label::join(&[pipe_label, text], " "),
                     None => text,
@@ -3352,7 +3846,7 @@ impl<'a> Parser<'a> {
                     (classified.0, classified.1)
                 };
                 let arrow_end = arrow_end_marker(closing_ends_arrow, &style);
-                let targets = self.parse_node_list(nodes, seen_nodes, class_assignments)?;
+                let targets = self.parse_node_list(nodes, node_indices, class_assignments)?;
                 referenced.extend(targets.iter().cloned());
                 for from in &sources {
                     for to in &targets {
@@ -3374,7 +3868,7 @@ impl<'a> Parser<'a> {
             let (style, ends_arrow, min_length) = Self::classify_arrow(&arrow);
             let bidirectional_marker = if bidirectional { Some(EdgeMarker::Arrow) } else { None };
             let arrow_end = arrow_end_marker(ends_arrow, &style);
-            let targets = self.parse_node_list(nodes, seen_nodes, class_assignments)?;
+            let targets = self.parse_node_list(nodes, node_indices, class_assignments)?;
             referenced.extend(targets.iter().cloned());
             for from in &sources {
                 for to in &targets {
@@ -3577,22 +4071,6 @@ fn arrow_marker(arrow: &str) -> Option<(EdgeMarker, String)> {
     Some((marker, stripped.to_string()))
 }
 
-/// Scan raw flowchart source for declared `subgraph <id>` identifiers so
-/// container ids are known before statements are parsed.
-fn collect_subgraph_ids(input: &str) -> std::collections::HashSet<String> {
-    let mut ids = std::collections::HashSet::new();
-    for line in input.lines() {
-        let trimmed = line.trim();
-        let Some(rest) = trimmed.strip_prefix("subgraph ") else {
-            continue;
-        };
-        if let Some(id) = rest.split_whitespace().next() {
-            ids.insert(id.to_string());
-        }
-    }
-    ids
-}
-
 fn is_hex_color(value: &str) -> bool {
     let hex = value.strip_prefix('#').unwrap_or("");
     matches!(hex.len(), 3 | 6) && hex.bytes().all(|character| character.is_ascii_hexdigit())
@@ -3656,14 +4134,49 @@ fn expanded_shape_name(name: &str) -> Option<NodeShape> {
         "round" | "rounded" => Some(NodeShape::Rounded),
         "stadium" => Some(NodeShape::Stadium),
         "circle" => Some(NodeShape::Circle),
-        "dbl-circle" | "double-circle" => Some(NodeShape::DoubleCircle),
+        "dbl-circ" | "dbl-circle" | "double-circle" => Some(NodeShape::DoubleCircle),
         "diamond" => Some(NodeShape::Diamond),
         "hexagon" | "hex" => Some(NodeShape::Hexagon),
-        "parallelogram" | "para" | "para-le" => Some(NodeShape::Parallelogram),
-        "trapezoid" | "trap" | "trap-te" => Some(NodeShape::Trapezoid),
-        "subroutine" => Some(NodeShape::Subroutine),
+        "parallelogram" | "para" | "para-le" | "lean-r" | "lean-right" | "in-out" => Some(NodeShape::Parallelogram),
+        "lean-l" | "lean-left" | "out-in" => Some(NodeShape::ParallelogramLeft),
+        "trapezoid" | "trap" | "trap-te" | "trap-b" | "trapezoid-bottom" | "priority" => Some(NodeShape::Trapezoid),
+        "trap-t" | "trapezoid-top" | "inv-trapezoid" | "manual" => Some(NodeShape::TrapezoidTop),
+        "subroutine" | "subproc" | "subprocess" | "fr-rect" | "framed-rectangle" => Some(NodeShape::Subroutine),
         "asymmetric" | "asym" => Some(NodeShape::Asymmetric),
-        "cylinder" | "db" | "database" => Some(NodeShape::Cylinder),
+        "odd" => Some(NodeShape::LeftNotchedRectangle),
+        "datastore" | "data-store" => Some(NodeShape::DataStore),
+        "text" => Some(NodeShape::TextBlock),
+        "notch-rect" | "card" | "notched-rectangle" => Some(NodeShape::Card),
+        "lin-rect" | "lined-rectangle" | "lined-process" | "lin-proc" | "shaded-process" => Some(NodeShape::LinedProcess),
+        "div-rect" | "div-proc" | "divided-rectangle" | "divided-process" => Some(NodeShape::DividedProcess),
+        "win-pane" | "internal-storage" | "window-pane" => Some(NodeShape::WindowPane),
+        "tag-rect" | "tagged-rectangle" | "tag-proc" | "tagged-process" => Some(NodeShape::TaggedProcess),
+        "doc" | "document" => Some(NodeShape::Document),
+        "lin-doc" | "lined-document" => Some(NodeShape::LinedDocument),
+        "docs" | "documents" | "st-doc" | "stacked-document" => Some(NodeShape::StackedDocument),
+        "tag-doc" | "tagged-document" => Some(NodeShape::TaggedDocument),
+        "flip-tri" | "manual-file" | "flipped-triangle" => Some(NodeShape::FlippedTriangle),
+        "sl-rect" | "manual-input" | "sloped-rectangle" => Some(NodeShape::SlopedRectangle),
+        "st-rect" | "procs" | "processes" | "stacked-rectangle" => Some(NodeShape::StackedProcess),
+        "flag" | "paper-tape" => Some(NodeShape::PaperTape),
+        "sm-circ" | "small-circle" | "start" => Some(NodeShape::SmallStart),
+        "fr-circ" | "framed-circle" | "stop" => Some(NodeShape::FramedStop),
+        "f-circ" | "filled-circle" | "junction" => Some(NodeShape::FilledJunction),
+        "cross-circ" | "crossed-circle" | "summary" => Some(NodeShape::CrossedSummary),
+        "fork" | "join" => Some(NodeShape::FlowForkJoin),
+        "delay" | "half-rounded-rectangle" => Some(NodeShape::DelayCap),
+        "h-cyl" | "das" | "horizontal-cylinder" => Some(NodeShape::DirectStorage),
+        "lin-cyl" | "disk" | "lined-cylinder" => Some(NodeShape::LinedDisk),
+        "curv-trap" | "curved-trapezoid" | "display" => Some(NodeShape::CurvedDisplay),
+        "hourglass" | "collate" => Some(NodeShape::CollateHourglass),
+        "brace" | "brace-l" | "comment" => Some(NodeShape::BraceLeft),
+        "brace-r" => Some(NodeShape::BraceRight),
+        "braces" => Some(NodeShape::BracePair),
+        "bolt" | "lightning-bolt" | "com-link" => Some(NodeShape::LightningBolt),
+        "tri" | "extract" | "triangle" => Some(NodeShape::ExtractTriangle),
+        "notch-pent" | "loop-limit" | "notched-pentagon" => Some(NodeShape::LoopLimit),
+        "bow-rect" | "stored-data" | "bow-tie-rectangle" => Some(NodeShape::StoredData),
+        "cyl" | "cylinder" | "db" | "database" => Some(NodeShape::Cylinder),
         _ => None,
     }
 }
@@ -3989,13 +4502,52 @@ fn parse_mindmap_node_text(text: &str) -> Result<(Label, NodeShape), ParseError>
     Ok((Label::sanitize(text), NodeShape::Rounded))
 }
 
-fn parse_gitgraph_attributes(input: &str) -> Result<std::collections::HashMap<String, String>, ParseError> {
+struct GitHistoryIds {
+    authored: std::collections::HashSet<String>,
+    explicit: std::collections::HashSet<String>,
+}
+
+impl GitHistoryIds {
+    fn new(body: &str) -> Self {
+        let authored = body_lines(body).filter_map(|line| {
+            let line = line.trim();
+            let attrs = line.strip_prefix("commit").or_else(|| {
+                line.strip_prefix("merge ").and_then(|rest| rest.split_once(char::is_whitespace)).map(|(_, attrs)| attrs)
+            })?;
+            parse_gitgraph_attributes(attrs, false).ok()?.remove("id")
+        }).collect();
+        Self { authored, explicit: std::collections::HashSet::new() }
+    }
+
+    fn assign(&mut self, name: &str, explicit: bool, branch: &str, commits: &[GitCommit]) -> Result<String, ParseError> {
+        let same_name = |c: &&GitCommit| c.authored_id() == name;
+        let earlier = commits.iter().filter(same_name);
+        let exists = earlier.clone().next().is_some();
+        if exists && (!explicit || !earlier.clone().all(|c| c.branch != branch && self.explicit.contains(&c.id))) {
+            return Err(ParseError::UnexpectedToken(format!("Duplicate GitGraph commit id: {name}")));
+        }
+        let id = if exists {
+            // Reserve the user's entire input namespace, even declarations read later.
+            let mut ordinal = commits.len() + 1;
+            loop {
+                let candidate = format!("xmermaid-history-{ordinal}");
+                if !self.authored.contains(&candidate) && !commits.iter().any(|c| c.id == candidate) { break candidate; }
+                ordinal += 1;
+            }
+        } else { name.to_string() };
+        if explicit { self.explicit.insert(id.clone()); }
+        Ok(id)
+    }
+}
+
+fn parse_gitgraph_attributes(input: &str, cherry_pick: bool) -> Result<std::collections::HashMap<String, String>, ParseError> {
     let mut attributes = std::collections::HashMap::new();
     let mut rest = input.trim();
     while !rest.is_empty() {
         let colon = rest.find(':').ok_or_else(|| ParseError::UnexpectedToken(format!("GitGraph attributes require key: value syntax: {}", rest)))?;
         let key = rest[..colon].trim();
-        if !matches!(key, "id" | "tag" | "type") || attributes.contains_key(key) {
+        let allowed = matches!(key, "id" | "tag") || if cherry_pick { key == "parent" } else { key == "type" };
+        if !allowed || attributes.contains_key(key) {
             return Err(ParseError::UnexpectedToken(format!("Unsupported or duplicate GitGraph attribute: {}", key)));
         }
         rest = rest[colon + 1..].trim_start();
@@ -4067,22 +4619,168 @@ fn parse_zenuml_control(statement: &str) -> Result<Option<ZenUmlControl>, ParseE
     Ok(None)
 }
 
-fn parse_c4_arguments(input: &str) -> Result<Vec<String>, ParseError> {
+struct C4Argument {
+    text: String,
+    named: bool,
+}
+
+fn parse_c4_arguments(input: &str) -> Result<Vec<C4Argument>, ParseError> {
     let mut values = Vec::new();
     let mut current = String::new();
     let mut quoted = false;
+    let mut named = None;
     for character in input.chars() {
+        if named.is_none() && !character.is_whitespace() && character != ',' {
+            named = Some(character == '$');
+        }
         match character {
             '"' => quoted = !quoted,
-            ',' if !quoted => { values.push(current.trim().trim_matches('"').to_string()); current.clear(); }
+            ',' if !quoted => {
+                values.push(C4Argument { text: current.trim().to_string(), named: named.unwrap_or(false) });
+                current.clear(); named = None;
+            }
             _ => current.push(character),
         }
     }
-    if quoted { return Err(ParseError::UnexpectedToken(format!("Unterminated C4 quoted value: {}", input))); }
-    values.push(current.trim().trim_matches('"').to_string());
+    if quoted { return Err(ParseError::UnexpectedToken(format!("Unterminated C4 quoted value: {input}"))); }
+    values.push(C4Argument { text: current.trim().to_string(), named: named.unwrap_or(false) });
     Ok(values)
 }
 
+fn c4_options<'a>(args: &'a [C4Argument], keys: &'a [&str]) -> Result<Vec<(&'a str, &'a str)>, ParseError> {
+    if args.is_empty() || args.len() > keys.len() {
+        return Err(ParseError::UnexpectedToken("Incorrect number of C4 options".to_string()));
+    }
+    let named = args[0].named;
+    let mut result = Vec::new();
+    for (index, arg) in args.iter().enumerate() {
+        let (key, value) = if named && arg.named {
+            arg.text.strip_prefix('$').and_then(|s| s.split_once('='))
+                .map(|(k, v)| (k.trim(), v.trim()))
+                .ok_or_else(|| ParseError::UnexpectedToken("Malformed C4 named option".to_string()))?
+        } else if !named && !arg.named {
+            if arg.text.is_empty() { continue; }
+            (keys[index], arg.text.as_str())
+        } else {
+            return Err(ParseError::UnexpectedToken("Do not mix named and positional C4 options".to_string()));
+        };
+        if !keys.contains(&key) || result.iter().any(|(k, _)| *k == key) {
+            return Err(ParseError::UnexpectedToken(format!("Unknown or repeated C4 option: {key}")));
+        }
+        result.push((key, value));
+    }
+    if result.is_empty() {
+        return Err(ParseError::UnexpectedToken("No usable C4 option was provided".to_string()));
+    }
+    Ok(result)
+}
+
+fn c4_relationship_appearance(args: &[String]) -> Result<C4RelationshipAppearance, ParseError> {
+    const KEYS: [&str; 4] = ["textColor", "lineColor", "offsetX", "offsetY"];
+    let named = args[0].starts_with('$');
+    let mut seen = std::collections::HashSet::new();
+    let mut style = C4RelationshipAppearance::default();
+    for (i, arg) in args.iter().enumerate() {
+        let (key, value) = if named {
+            arg.strip_prefix('$').and_then(|arg| arg.split_once('='))
+                .map(|(key, value)| (key.trim(), value.trim()))
+                .ok_or_else(|| ParseError::UnexpectedToken("C4 relationship style must use all named or all positional options".to_string()))?
+        } else { (KEYS[i], arg.trim()) };
+        if !seen.insert(key) {
+            return Err(ParseError::UnexpectedToken(format!("Repeated C4 relationship style option: {key}")));
+        }
+        match key {
+            "textColor" | "lineColor" => {
+                let simple = matches!(value.len(), 4 | 5 | 7 | 9)
+                    && value.strip_prefix('#').is_some_and(|hex| hex.bytes().all(|c| c.is_ascii_hexdigit()));
+                let word = !value.is_empty() && value.len() <= 24 && value.bytes().all(|c| c.is_ascii_alphabetic());
+                if !simple && !word {
+                    return Err(ParseError::UnexpectedToken(format!("Invalid C4 relationship color: {key}")));
+                }
+                if key == "textColor" { style.text_color = Some(value.to_string()); }
+                else { style.line_color = Some(value.to_string()); }
+            }
+            "offsetX" | "offsetY" => {
+                let offset = value.parse::<f64>().ok().filter(|v| v.is_finite() && v.abs() <= 1024.0)
+                    .ok_or_else(|| ParseError::UnexpectedToken(format!("Invalid C4 relationship offset: {key}")))?;
+                if key == "offsetX" { style.offset_x = Some(offset); }
+                else { style.offset_y = Some(offset); }
+            }
+            _ => return Err(ParseError::UnexpectedToken(format!("Unsupported C4 relationship style option: {key}"))),
+        }
+    }
+    Ok(style)
+}
+
+
+/// Structural delimiters inside a double-quoted entity are literal text.
+fn er_unquoted(input: &str) -> impl Iterator<Item = (usize, char)> + '_ {
+    input.char_indices().scan(false, |quoted, (i, ch)| {
+        if ch == '"' {
+            *quoted = !*quoted;
+            return Some(None);
+        }
+        Some((!*quoted).then_some((i, ch)))
+    }).flatten()
+}
+
+fn er_connector(body: &str) -> Option<(usize, bool)> {
+    let bytes = body.as_bytes();
+    er_unquoted(body).find_map(|(i, ch)| {
+        let next = bytes.get(i + 1)?;
+        match ch {
+            '-' if *next == b'-' => Some((i, false)),
+            '.' if *next == b'.' => Some((i, true)),
+            _ => None,
+        }
+    })
+}
+
+fn er_standalone_id(raw: &str) -> bool {
+    if matches!(raw, "erDiagram" | "direction" | "subgraph" | "end" | "class" | "classDef" | "style") {
+        return false;
+    }
+    let mut letters = raw.chars();
+    letters.next().is_some_and(|c| c.is_alphanumeric() || c == '_')
+        && letters.all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+}
+
+fn er_declared_entity(raw: &str) -> Option<(Label, Option<Label>)> {
+    let Some((i, _)) = er_unquoted(raw).find(|&(_, ch)| ch == '[') else {
+        return er_entity_label(raw).map(|name| (name, None));
+    };
+    let name = raw[..i].trim_end();
+    let display = raw[i + 1..].strip_suffix(']')?.trim();
+    if !(name.starts_with('"') || er_standalone_id(name))
+        || !(display.starts_with('"') || er_standalone_id(display))
+    {
+        return None;
+    }
+    Some((er_entity_label(name)?, Some(er_entity_label(display)?)))
+}
+
+fn er_entity_label(raw: &str) -> Option<Label> {
+    if er_unquoted(raw).any(|(_, ch)| matches!(ch, '[' | ']')) {
+        return None;
+    }
+    if !raw.contains('"') {
+        let label = Label::sanitize(raw);
+        return (!label.is_empty()).then_some(label);
+    }
+    let name = raw.strip_prefix('"')?.strip_suffix('"')?;
+    if name.is_empty() || name.contains(['"', '\\', '%', '<', '>', '`'])
+        || name.chars().any(char::is_control) || name.contains("**") || name.contains("__")
+        || name.split_whitespace().any(|word|
+            word.len() > 2 && ((word.starts_with('_') && word.ends_with('_'))
+                || (word.starts_with('*') && word.ends_with('*'))))
+    {
+        return None;
+    }
+    // Entity names are also keys. Do not merge two different authored names
+    // through stripping markup or decoding label entities.
+    let label = Label::sanitize(name);
+    (label.as_str() == name).then_some(label)
+}
 
 /// Parse a full Mermaid ER relationship, e.g.
 /// `PERSON ||--o{ CAR : owns`, `ALBUM |o..|{ TRACK : contains`.
@@ -4090,28 +4788,20 @@ fn parse_c4_arguments(input: &str) -> Result<Vec<String>, ParseError> {
 /// Cardinality symbols: left `|o`, `||`, `}o`, `}|`; right `o|`, `||`, `o{`, `|{`.
 /// The connector is `--` (identifying) or `..` (non-identifying).
 fn parse_er_relationship(statement: &str) -> Option<ErRelationship> {
-    let (body, label) = match statement.split_once(':') {
-        Some((body, label)) => (body.trim(), Label::sanitize(label.trim())),
-        None => (statement.trim(), Label::default()),
+    let (body, label) = match er_unquoted(statement).find(|&(_, ch)| ch == ':') {
+        Some((i, _)) => (&statement[..i], Label::sanitize(statement[i + 1..].trim())),
+        None => (statement, Label::default()),
     };
+    let body = body.trim();
 
-    // Locate the connector that has two cardinality characters on each side.
-    let bytes = body.as_bytes();
-    let mut connector: Option<(usize, bool)> = None; // (position, non_identifying)
-    for index in 0..bytes.len().saturating_sub(1) {
-        if bytes[index] == b'-' && bytes[index + 1] == b'-' {
-            if index >= 2 && bytes[index - 1] != b'-' && bytes[index - 2] != b'-' {
-                connector = Some((index, false));
-            }
-            break;
-        }
-        if bytes[index] == b'.' && bytes[index + 1] == b'.' {
-            connector = Some((index, true));
-            break;
-        }
+    if let Some(relationship) = parse_er_word_relationship(body, &label) {
+        return Some(relationship);
     }
-    let (position, non_identifying) = connector?;
 
+    let (position, non_identifying) = er_connector(body)?;
+    if position < 2 {
+        return None;
+    }
     let left = body.get(position.saturating_sub(2)..position)?;
     let right = body.get(position + 2..position + 4)?;
     let from = body[..position.saturating_sub(2)].trim();
@@ -4134,11 +4824,45 @@ fn parse_er_relationship(statement: &str) -> Option<ErRelationship> {
         _ => return None,
     };
     Some(ErRelationship {
-        from: Label::sanitize(from),
-        to: Label::sanitize(to),
+        from: er_entity_label(from)?,
+        to: er_entity_label(to)?,
         label,
         from_cardinality,
         to_cardinality,
+        non_identifying,
+    })
+}
+
+fn parse_er_word_relationship(body: &str, label: &Label) -> Option<ErRelationship> {
+    if !body.split_whitespace().any(|word| word.eq_ignore_ascii_case("to")) {
+        return None;
+    }
+    let words = body.split_whitespace().collect::<Vec<_>>();
+    let [from, relationship @ .., to] = words.as_slice() else { return None; };
+    let entity_id = |value: &str| {
+        let mut chars = value.chars();
+        chars.next().is_some_and(|ch| ch.is_alphanumeric() || ch == '_')
+            && chars.all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '-')
+    };
+    if !entity_id(from) || !entity_id(to) { return None; }
+    let delimiter = relationship.iter().position(|word| word.eq_ignore_ascii_case("to"))?;
+    let left = &relationship[..delimiter];
+    let right = &relationship[delimiter+1..];
+    let non_identifying = left.last().is_some_and(|word| word.eq_ignore_ascii_case("optionally"));
+    let left = if non_identifying { &left[..left.len()-1] } else { left };
+    let cardinality = |words: &[&str]| match words.join(" ").to_ascii_lowercase().as_str() {
+        "one or zero" | "zero or one" => Some(ErCardinality::ZeroOrOne),
+        "only one" | "1" => Some(ErCardinality::ExactlyOne),
+        "zero or more" | "zero or many" | "many(0)" | "0+" => Some(ErCardinality::ZeroOrMore),
+        "one or more" | "one or many" | "many(1)" | "1+" => Some(ErCardinality::OneOrMore),
+        _ => None,
+    };
+    Some(ErRelationship {
+        from: Label::sanitize(from),
+        to: Label::sanitize(to),
+        label: label.clone(),
+        from_cardinality: cardinality(left)?,
+        to_cardinality: cardinality(right)?,
         non_identifying,
     })
 }
@@ -4152,29 +4876,36 @@ fn parse_er_attributes(body: &str) -> Result<Vec<ErAttribute>, ParseError> {
         if statement.is_empty() || statement.starts_with("%%") {
             continue;
         }
-        let mut parts = statement.split_whitespace();
-        let kind = parts.next().unwrap_or_default();
-        let name = parts.next().unwrap_or_default();
-        if kind.is_empty() || name.is_empty() {
-            return Err(ParseError::UnexpectedToken(format!(
-                "ER attributes require a type and a name: {}", statement
-            )));
-        }
-        let mut keys = Vec::new();
-        let mut comment = None;
-        for part in parts {
-            if comment.is_some() {
-                comment = Some(format!("{} {}", comment.take().unwrap_or_default(), part));
-            } else if matches!(part, "PK" | "FK" | "UK") {
-                keys.push(part.to_string());
-            } else if part.starts_with('"') {
-                comment = Some(part.trim_matches('"').to_string());
-            } else {
-                // Reference-style name used by some authors; keep as key text.
-                keys.push(part.to_string());
+        let invalid_name = || ParseError::UnexpectedToken(format!(
+            "ER attributes require a type and a complete name: {statement}"
+        ));
+        let (kind, rest) = statement.split_once(char::is_whitespace).ok_or_else(invalid_name)?;
+        let rest = rest.trim_start();
+        let (name, rest) = match rest.chars().next() {
+            Some(quote @ ('"' | '`')) => {
+                let (name, after) = rest[quote.len_utf8()..].split_once(quote).ok_or_else(invalid_name)?;
+                if name.trim().is_empty() || after.chars().next().is_some_and(|ch| !ch.is_whitespace()) {
+                    return Err(invalid_name());
+                }
+                (name, after)
             }
-        }
-        let comment = comment.filter(|comment| !comment.is_empty()).map(|comment| Label::sanitize(&comment));
+            Some(_) => rest.split_once(char::is_whitespace).unwrap_or((rest, "")),
+            None => return Err(invalid_name()),
+        };
+        let (fields, comment) = match rest.split_once('"') {
+            None => (rest, None),
+            Some((before, after)) => {
+                let (comment, tail) = after.split_once('"').ok_or_else(|| ParseError::UnexpectedToken(
+                    format!("ER attribute comment is missing its closing quote: {statement}")))?;
+                let tail = tail.trim();
+                if !tail.is_empty() && !tail.starts_with("%%") {
+                    return Err(ParseError::UnexpectedToken(format!("Unexpected text after ER attribute comment: {tail}")));
+                }
+                (before, (!comment.is_empty()).then(|| Label::sanitize(comment)))
+            }
+        };
+        // Keep the existing key text representation after the complete field name.
+        let keys = fields.split_whitespace().map(str::to_owned).collect();
         attributes.push(ErAttribute { kind: Label::sanitize(kind), name: Label::sanitize(name), keys, comment });
     }
     Ok(attributes)
@@ -4199,7 +4930,7 @@ fn takes_ascii_keyword(text: &str, keyword: &[u8]) -> bool {
     }
 }
 
-fn parse_gantt_exclusion(token: &str, date_format: &str) -> Result<GanttExclusion, ParseError> {
+fn parse_gantt_exclusion(token: &str, date_format: GanttDateFormat) -> Result<GanttExclusion, ParseError> {
     let lowered = token.to_ascii_lowercase();
     if lowered == "weekends" {
         return Ok(GanttExclusion::Weekend);
@@ -4211,7 +4942,9 @@ fn parse_gantt_exclusion(token: &str, date_format: &str) -> Result<GanttExclusio
     if let Some((_, index)) = WEEKDAYS.iter().find(|(name, _)| *name == lowered) {
         return Ok(GanttExclusion::Weekday { index: *index });
     }
-    let date = parse_gantt_date(token, date_format).ok_or_else(|| {
+    // Holiday entries may always use explicit ISO calendar dates, even
+    // when the task inputs use a localized pattern or Unix timestamps.
+    let date = date_format.date(token).or_else(|| GanttDateFormat::ISO.date(token)).ok_or_else(|| {
         ParseError::UnexpectedToken(format!(
             "Gantt excludes entries must be weekends, a weekday name, or a valid date: {}", token
         ))
@@ -4219,144 +4952,33 @@ fn parse_gantt_exclusion(token: &str, date_format: &str) -> Result<GanttExclusio
     Ok(GanttExclusion::Date { date })
 }
 
-/// Validate a Gantt `dateFormat` directive. Supported tokens are YYYY, MM, and
-/// DD joined by `-`, `/`, or `.`; the normalized pattern is used to parse dates.
-/// Unix timestamps use Mermaid's day.js tokens `X` (seconds) and `x`
-/// (milliseconds), plus the historical `unix` alias for seconds.
-fn parse_gantt_date_format(value: &str) -> Result<String, ParseError> {
-    // Mermaid uses day.js tokens: `X` for unix seconds and `x` for unix
-    // milliseconds; `unix` is the historical seconds alias.
-    if value == "unix" || value == "X" {
-        return Ok("unix".to_string());
-    }
-    if value == "x" {
-        return Ok("unix-ms".to_string());
-    }
-    let mut separator = None;
-    let mut tokens = Vec::new();
-    let mut current = String::new();
-    for character in value.chars() {
-        if character == '-' || character == '/' || character == '.' {
-            if current.is_empty() {
-                return Err(ParseError::UnexpectedToken(format!("Invalid Gantt dateFormat: {}", value)));
-            }
-            if separator.is_some_and(|previous| previous != character) {
-                return Err(ParseError::UnexpectedToken(format!("Gantt dateFormat must use one separator: {}", value)));
-            }
-            separator = Some(character);
-            tokens.push(std::mem::take(&mut current));
-        } else {
-            current.push(character);
-        }
-    }
-    tokens.push(current);
-    if tokens.iter().any(|token| !matches!(token.as_str(), "YYYY" | "MM" | "DD")) {
-        return Err(ParseError::UnexpectedToken(format!(
-            "Gantt dateFormat supports YYYY, MM, DD, X (unix seconds), and x (unix milliseconds): {}", value
-        )));
-    }
-    Ok(tokens.join("-"))
-}
-
-/// Convert days since the Unix epoch to an ISO `yyyy-mm-dd` (UTC civil date).
-fn epoch_days_to_iso_date(days: i64) -> String {
-    // Howard Hinnant's civil-from-days algorithm.
-    let shifted = days + 719_468;
-    let era = if shifted >= 0 { shifted } else { shifted - 146_096 } / 146_097;
-    let day_of_era = shifted - era * 146_097;
-    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let year = year_of_era + era * 400;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_prime = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
-    let month = if month_prime < 10 { month_prime + 3 } else { month_prime - 9 };
-    let year = if month <= 2 { year + 1 } else { year };
-    format!("{:04}-{:02}-{:02}", year, month, day)
-}
-
-/// Parse a date according to a normalized pattern and return an ISO `yyyy-mm-dd`.
-fn parse_gantt_date(value: &str, pattern: &str) -> Option<String> {
+/// Durations on a calendar chart retain the existing day/week/hour grammar.
+fn parse_gantt_duration(value: &str, unix: bool) -> Option<f64> {
     let value = value.trim();
-    if pattern == "unix" || pattern == "unix-ms" {
-        let timestamp: f64 = value.parse().ok()?;
-        if !timestamp.is_finite() {
-            return None;
-        }
-        let seconds = if pattern == "unix-ms" { timestamp / 1000.0 } else { timestamp };
-        let days = seconds.div_euclid(86_400.0);
-        if !days.is_finite() || days.abs() > 9_000_000_000.0 {
-            return None;
-        }
-        // Timestamps outside the four-digit ISO year range are rejected so the
-        // normalized date stays consumable by the layout pipeline.
-        let iso = epoch_days_to_iso_date(days as i64);
-        return if is_iso_date(&iso) { Some(iso) } else { None };
-    }
-    let separator = pattern.chars().find(|c| *c == '-' || *c == '/' || *c == '.');
-    let parts: Vec<&str> = match separator {
-        Some(sep) => value.split(sep).collect(),
-        None => {
-            // Compact pattern such as YYYYMMDD; slice by token widths.
-            let mut parts = Vec::new();
-            let mut offset = 0;
-            for token in pattern.split('-') {
-                parts.push(value.get(offset..offset + token.len())?);
-                offset += token.len();
-            }
-            if offset != value.len() { return None; }
-            parts
-        }
+    let units: &[(&str, f64)] = if unix {
+        &[("ms", 1.0 / 86_400_000.0), ("s", 1.0 / 86_400.0), ("m", 1.0 / 1440.0),
+          ("h", 1.0 / 24.0), ("d", 1.0), ("w", 7.0)]
+    } else {
+        &[("h", 1.0 / 24.0), ("d", 1.0), ("w", 7.0)]
     };
-    let tokens: Vec<&str> = pattern.split('-').collect();
-    if parts.len() != tokens.len() {
-        return None;
-    }
-    let mut year = String::new();
-    let mut month = String::new();
-    let mut day = String::new();
-    for (token, part) in tokens.iter().zip(parts.iter()) {
-        match *token {
-            "YYYY" => year = (*part).to_string(),
-            "MM" => month = (*part).to_string(),
-            "DD" => day = (*part).to_string(),
-            _ => return None,
-        }
-    }
-    if year.len() != 4 || month.len() != 2 || day.len() != 2 {
-        return None;
-    }
-    if !year.bytes().all(|b| b.is_ascii_digit())
-        || !month.bytes().all(|b| b.is_ascii_digit())
-        || !day.bytes().all(|b| b.is_ascii_digit())
-    {
-        return None;
-    }
-    let month_number: u32 = month.parse().ok()?;
-    let day_number: u32 = day.parse().ok()?;
-    if !(1..=12).contains(&month_number) || !(1..=31).contains(&day_number) {
-        return None;
-    }
-    Some(format!("{}-{}-{}", year, month, day))
+    let (number, multiplier) = units.iter().find_map(|(suffix, factor)| value.strip_suffix(suffix).map(|n| (n, factor)))?;
+    let days = number.trim().parse::<f64>().ok()? * multiplier;
+    (days > 0.0 && days.is_finite()).then_some(days)
 }
 
-/// Parse a Gantt duration token: `Nd`, `Nw`, or `Nh` days.
-fn parse_gantt_duration(value: &str) -> Option<f64> {
-    let value = value.trim();
-    let (number, unit) = value.split_at(value.len().saturating_sub(1));
-    let multiplier = match unit {
-        "d" => 1.0,
-        "w" => 7.0,
-        "h" => 1.0 / 24.0,
-        _ => return None,
-    };
-    let number = number.trim().parse::<f64>().ok()?;
-    (number > 0.0 && number.is_finite()).then(|| number * multiplier)
+fn parse_gantt_until(token: &str) -> Result<Option<Vec<String>>, ParseError> {
+    if !takes_ascii_keyword(token, b"until") { return Ok(None); }
+    let ids: Vec<_> = token[5..].split_whitespace().map(str::to_owned).collect();
+    if ids.is_empty() {
+        return Err(ParseError::UnexpectedToken("Gantt until requires a task ID".to_owned()));
+    }
+    Ok(Some(ids))
 }
 
 fn parse_gantt_task(
     statement: &str,
     section: &Label,
-    date_format: &str,
+    date_format: GanttDateFormat,
     index: usize,
 ) -> Result<GanttTask, ParseError> {
     let (label, schedule) = statement.split_once(':').ok_or_else(|| {
@@ -4376,10 +4998,11 @@ fn parse_gantt_task(
         return Err(ParseError::UnexpectedToken(format!("Invalid Gantt task: {}", statement)));
     }
 
-    // Leading metadata tags: done / active / crit / milestone.
+    // Leading metadata tags: state, milestone or vertical marker.
     let mut position = 0;
     let mut state = GanttTaskState::Todo;
     let mut milestone = false;
+    let mut vertical_marker = false;
     while position < tokens.len() {
         match tokens[position].to_ascii_lowercase().as_str() {
             "done" => {
@@ -4394,6 +5017,10 @@ fn parse_gantt_task(
                 state = GanttTaskState::Crit;
                 position += 1;
             }
+            "vert" => {
+                vertical_marker = true;
+                position += 1;
+            }
             "milestone" => {
                 milestone = true;
                 position += 1;
@@ -4405,9 +5032,39 @@ fn parse_gantt_task(
             _ => break,
         }
     }
+    if vertical_marker && milestone {
+        return Err(ParseError::UnexpectedToken("Gantt entry cannot be both a vertical marker and a milestone".to_owned()));
+    }
     let metadata = &tokens[position..];
     if metadata.is_empty() {
         return Err(ParseError::UnexpectedToken(format!("Invalid Gantt task: {}", statement)));
+    }
+
+    let scale = date_format.scale();
+    let precise = scale != GanttInputScale::Civil;
+    let clock = scale == GanttInputScale::Clock;
+    let is_zero = |token: &str| matches!(token, "0" | "0d" | "0h" | "0w")
+        || ((clock || (vertical_marker && precise)) && matches!(token, "0ms" | "0s" | "0m"));
+    let is_zero_marker_duration = |token: &str| vertical_marker && is_zero(token) && (!precise || token != "0");
+    if let [duration] = metadata {
+        let until_task_ids = parse_gantt_until(duration)?;
+        let clock_end_ms = date_format.clock_ms(duration);
+        let implicit = parse_gantt_duration(duration, precise)
+            .or_else(|| (milestone && is_zero(duration) || is_zero_marker_duration(duration)).then_some(0.0));
+        if implicit.is_some() || until_task_ids.is_some() || clock_end_ms.is_some() {
+            if index == 0 {
+                return Err(ParseError::UnexpectedToken(format!(
+                    "The first Gantt task needs an explicit start date or dependency: {}", statement
+                )));
+            }
+            return Ok(GanttTask {
+                section: section.clone(),
+                label: Label::sanitize(label),
+                id: format!("gantt-task-{}", index + 1),
+                state, milestone, vertical_marker, start: GanttStart::Previous, duration_days: implicit.unwrap_or(0.0),
+                end_date: None, until_task_ids, unix_start_ms: None, unix_end_ms: None, clock_end_ms,
+            });
+        }
     }
 
     // Optional explicit id before the schedule: `task : id, start, duration`.
@@ -4415,8 +5072,9 @@ fn parse_gantt_task(
     let mut schedule_tokens = &metadata[..];
     if metadata.len() >= 3
         && !metadata[0].starts_with("after ")
-        && parse_gantt_date(&metadata[0], date_format).is_none()
-        && parse_gantt_duration(&metadata[0]).is_none()
+        && date_format.date(&metadata[0]).is_none()
+        && date_format.clock_ms(&metadata[0]).is_none()
+        && parse_gantt_duration(&metadata[0], precise).is_none()
     {
         id = Some(metadata[0].clone());
         schedule_tokens = &metadata[1..];
@@ -4427,6 +5085,7 @@ fn parse_gantt_task(
 
     // Start anchor: `after <id...>` or a date.
     let mut schedule_position = 0;
+    let mut unix_start_ms = None;
     let start = if let Some(after_ids) = schedule_tokens[schedule_position].strip_prefix("after ") {
         schedule_position += 1;
         let ids = after_ids
@@ -4437,10 +5096,17 @@ fn parse_gantt_task(
             return Err(ParseError::UnexpectedToken(format!("Gantt after requires a task id: {}", statement)));
         }
         GanttStart::After { task_ids: ids }
+    } else if clock {
+        let millis = date_format.clock_ms(&schedule_tokens[schedule_position]).ok_or_else(|| {
+            ParseError::UnexpectedToken(format!("Invalid Gantt task start time (expected HH:mm): {}", statement))
+        })?;
+        schedule_position += 1;
+        GanttStart::Clock { millis }
     } else {
-        let date = parse_gantt_date(&schedule_tokens[schedule_position], date_format).ok_or_else(|| {
+        let date = date_format.date(&schedule_tokens[schedule_position]).ok_or_else(|| {
             ParseError::UnexpectedToken(format!("Invalid Gantt task start date: {}", statement))
         })?;
+        unix_start_ms = date_format.unix_ms(&schedule_tokens[schedule_position]);
         schedule_position += 1;
         GanttStart::Date { date }
     };
@@ -4452,20 +5118,36 @@ fn parse_gantt_task(
             "Gantt tasks require a duration or end date: {}", statement
         )));
     }
-    let milestone = milestone || rest[0].trim().parse::<f64>().ok() == Some(0.0);
-    if let Some(duration) = parse_gantt_duration(&rest[0]) {
+    if let Some(ids) = parse_gantt_until(&rest[0])? {
+        if rest.len() != 1 {
+            return Err(ParseError::UnexpectedToken(format!("Invalid Gantt until end: {}", statement)));
+        }
+        return Ok(GanttTask {
+            section: section.clone(), label: Label::sanitize(label),
+            id: id.unwrap_or_else(|| format!("gantt-task-{}", index + 1)),
+            state, milestone, vertical_marker, start, duration_days: 0.0, end_date: None,
+            until_task_ids: Some(ids), unix_start_ms, unix_end_ms: None, clock_end_ms: None,
+        });
+    }
+    let milestone = milestone || (!vertical_marker && !precise && rest[0].trim().parse::<f64>().ok() == Some(0.0));
+    if (clock || vertical_marker) && rest.len() != 1 {
+        return Err(ParseError::UnexpectedToken(format!("Invalid Gantt marker or clock task: {}", statement)));
+    }
+    if let Some(duration) = parse_gantt_duration(&rest[0], precise) {
         return Ok(GanttTask {
             section: section.clone(),
             label: Label::sanitize(label),
             id: id.unwrap_or_else(|| format!("gantt-task-{}", index + 1)),
             state,
             milestone: milestone || duration == 0.0,
+            vertical_marker,
             start,
             duration_days: duration,
-            end_date: None,
+            end_date: None, until_task_ids: None,
+            unix_start_ms, unix_end_ms: None, clock_end_ms: None,
         });
     }
-    if milestone {
+    if milestone && (!clock || is_zero(&rest[0])) || is_zero_marker_duration(&rest[0]) {
         // Milestones may declare `0d` implicitly through the milestone tag.
         return Ok(GanttTask {
             section: section.clone(),
@@ -4473,14 +5155,28 @@ fn parse_gantt_task(
             id: id.unwrap_or_else(|| format!("gantt-task-{}", index + 1)),
             state,
             milestone,
+            vertical_marker,
             start,
             duration_days: 0.0,
-            end_date: None,
+            end_date: None, until_task_ids: None,
+            unix_start_ms, unix_end_ms: None, clock_end_ms: None,
         });
     }
-    let end_date = parse_gantt_date(&rest[0], date_format).ok_or_else(|| {
+    if clock {
+        let clock_end_ms = date_format.clock_ms(&rest[0]).ok_or_else(|| {
+            ParseError::UnexpectedToken(format!("Invalid Gantt task end time or duration: {}", statement))
+        })?;
+        return Ok(GanttTask {
+            section: section.clone(), label: Label::sanitize(label),
+            id: id.unwrap_or_else(|| format!("gantt-task-{}", index + 1)),
+            state, milestone, vertical_marker, start, duration_days: 0.0, end_date: None,
+            until_task_ids: None, unix_start_ms: None, unix_end_ms: None, clock_end_ms: Some(clock_end_ms),
+        });
+    }
+    let end_date = date_format.date(&rest[0]).ok_or_else(|| {
         ParseError::UnexpectedToken(format!(
-            "Gantt duration must use Nd/Nw/Nh syntax or an end date: {}", statement
+            "Gantt end must be a valid date or duration ({}): {}",
+            if precise { "ms/s/m/h/d/w" } else { "h/d/w" }, statement
         ))
     })?;
     if rest.len() > 1 {
@@ -4492,17 +5188,14 @@ fn parse_gantt_task(
         id: id.unwrap_or_else(|| format!("gantt-task-{}", index + 1)),
         state,
         milestone,
+        vertical_marker,
         start,
         duration_days: 0.0,
-        end_date: Some(end_date),
+        end_date: Some(end_date), until_task_ids: None,
+        unix_start_ms,
+        unix_end_ms: date_format.unix_ms(&rest[0]),
+        clock_end_ms: None,
     })
-}
-
-fn is_iso_date(value: &str) -> bool {
-    value.len() == 10
-        && value.as_bytes()[4] == b'-'
-        && value.as_bytes()[7] == b'-'
-        && value.chars().enumerate().all(|(index, character)| index == 4 || index == 7 || character.is_ascii_digit())
 }
 
 fn parse_xy_quoted(value: &str, message: &str) -> Result<String, ParseError> { value.trim().strip_prefix('"').and_then(|text| text.strip_suffix('"')).map(str::trim).filter(|text| !text.is_empty()).map(ToString::to_string).ok_or_else(|| ParseError::UnexpectedToken(message.to_string())) }
@@ -4599,7 +5292,55 @@ fn parse_xy_y_axis(value: &str) -> Result<(String, Option<(f64, f64)>), ParseErr
 
 fn parse_xy_labels(value: &str) -> Result<Vec<String>, ParseError> { let content = value.trim().strip_prefix('[').and_then(|text| text.strip_suffix(']')).ok_or_else(|| ParseError::UnexpectedToken("XY chart x-axis must use [label, ...] syntax.".to_string()))?; let labels = content.split(',').map(str::trim).map(|label| label.trim_matches('"').trim().to_string()).collect::<Vec<_>>(); if labels.is_empty() || labels.iter().any(|label| label.is_empty()) { return Err(ParseError::UnexpectedToken("XY chart x-axis labels cannot be empty.".to_string())); } Ok(labels) }
 fn parse_xy_range(value: &str) -> Result<(f64, f64), ParseError> { let value = value.trim(); let value = if value.starts_with('"') { let end = value[1..].find('"').ok_or_else(|| ParseError::UnexpectedToken("XY chart y-axis label must close its quote.".to_string()))? + 1; value[end + 1..].trim() } else { value }; let (minimum, maximum) = value.split_once("-->").ok_or_else(|| ParseError::UnexpectedToken("XY chart y-axis must use min --> max syntax.".to_string()))?; let minimum = parse_xy_number(minimum, "XY chart y-axis minimum must be finite.")?; let maximum = parse_xy_number(maximum, "XY chart y-axis maximum must be finite.")?; if minimum >= maximum { return Err(ParseError::UnexpectedToken("XY chart y-axis maximum must exceed its minimum.".to_string())); } Ok((minimum, maximum)) }
-fn parse_xy_values(value: &str) -> Result<Vec<f64>, ParseError> { let content = value.trim().strip_prefix('[').and_then(|text| text.strip_suffix(']')).ok_or_else(|| ParseError::UnexpectedToken("XY chart series must use [value, ...] syntax.".to_string()))?; let values = content.split(',').map(|value| parse_xy_number(value, "XY chart series values must be finite.")).collect::<Result<Vec<_>, _>>()?; if values.is_empty() { return Err(ParseError::UnexpectedToken("XY chart series cannot be empty.".to_string())); } Ok(values) }
+fn parse_xy_series(value: &str, kind: XySeriesKind) -> Result<XySeries, ParseError> {
+    let value = value.trim();
+    let mut quoted = false;
+    let invalid_list = || ParseError::UnexpectedToken("XY chart series must use [value, ...] syntax.".to_string());
+    let opening = value.char_indices().find_map(|(index, ch)| {
+        if ch == '"' { quoted = !quoted; }
+        (!quoted && ch == '[').then_some(index)
+    }).ok_or_else(invalid_list)?;
+    let label = value[..opening].trim();
+    let name = if label.is_empty() {
+        None
+    } else if label.starts_with('"') {
+        parse_xy_series_label(label)?
+    } else if label.chars().all(|c| c.is_ascii_alphanumeric() || " &+=*.#-_".contains(c)) {
+        Some(Label::sanitize(label))
+    } else {
+        return Err(ParseError::UnexpectedToken("Invalid XY chart series name.".to_string()));
+    };
+    let contents = value[opening + 1..].strip_suffix(']').ok_or_else(invalid_list)?;
+    let mut values = Vec::new();
+    let mut point_labels = Vec::new();
+    let mut start = 0;
+    quoted = false;
+    for (end, ch) in contents.char_indices().chain(std::iter::once((contents.len(), ','))) {
+        if ch == '"' { quoted = !quoted; }
+        if ch != ',' || quoted { continue; }
+        let item = contents[start..end].trim();
+        let (raw, note) = match item.find('"') {
+            Some(offset) => (&item[..offset], parse_xy_series_label(&item[offset..])?),
+            None => (item, None),
+        };
+        values.push(parse_xy_number(raw, "XY chart series values must be finite.")?);
+        point_labels.push(note);
+        start = end.saturating_add(1);
+    }
+    if quoted {
+        return Err(ParseError::UnexpectedToken("XY chart point label must close its quote.".to_string()));
+    }
+    if point_labels.iter().all(Option::is_none) { point_labels.clear(); }
+    Ok(XySeries { kind, values, name, point_labels })
+}
+
+fn parse_xy_series_label(raw: &str) -> Result<Option<Label>, ParseError> {
+    let text = raw.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+        .filter(|s| !s.contains('"'))
+        .ok_or_else(|| ParseError::UnexpectedToken("Invalid quoted XY chart series or point label.".to_string()))?;
+    let label = Label::sanitize(text.trim());
+    Ok((!label.is_empty()).then_some(label))
+}
 fn parse_xy_number(value: &str, message: &str) -> Result<f64, ParseError> { value.trim().parse::<f64>().ok().filter(|number| number.is_finite()).ok_or_else(|| ParseError::UnexpectedToken(message.to_string())) }
 
 fn parse_sankey_csv_record(line: &str) -> Result<Vec<String>, ParseError> {
@@ -4656,7 +5397,12 @@ fn parse_quadrant_axis(value: &str, axis: &str) -> Result<(String, String), Pars
     let first = first.trim();
     let second = second.trim();
     if first.is_empty() { return Err(ParseError::UnexpectedToken(format!("Quadrant {} labels cannot be empty.", axis))); }
-    Ok((first.to_string(), second.to_string()))
+    fn axis_label(s: &str) -> String {
+        s.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+            .or_else(|| s.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
+            .unwrap_or(s).to_string()
+    }
+    Ok((axis_label(first), axis_label(second)))
 }
 
 /// A resolved set of quadrant point style overrides (direct or class-based).
@@ -4886,7 +5632,7 @@ fn parse_architecture_declaration(
         icon = Some(name.to_string());
         rest = after;
     } else if rest.starts_with('"') || rest.starts_with('\'') {
-        let (text, after) = architecture_take_quoted(rest)
+        let (text, after) = take_quoted_text(rest)
             .ok_or_else(|| ParseError::UnexpectedToken(format!("Architecture icon text requires a closing quote: {}", value)))?;
         if entity == ArchitectureEntity::Group {
             return Err(ParseError::UnexpectedToken(format!(
@@ -4995,7 +5741,7 @@ fn architecture_take_identifier(value: &str) -> Option<(&str, &str)> {
 /// Take a quoted string from the start of `value`, returning its unescaped
 /// text and the rest. Mermaid unescapes `\"` and `\'` to the quote they name;
 /// every other backslash sequence is kept as written.
-fn architecture_take_quoted(value: &str) -> Option<(String, &str)> {
+fn take_quoted_text(value: &str) -> Option<(String, &str)> {
     let quote = value.chars().next()?;
     if quote != '"' && quote != '\'' {
         return None;
@@ -5025,7 +5771,7 @@ fn architecture_take_quoted(value: &str) -> Option<(String, &str)> {
 /// quotes and unescapes `\"`/`\'`. An unquoted title runs to the first `]`.
 fn architecture_take_title(value: &str) -> Option<(String, &str)> {
     if value.starts_with('"') || value.starts_with('\'') {
-        if let Some((title, rest)) = architecture_take_quoted(value) {
+        if let Some((title, rest)) = take_quoted_text(value) {
             return rest.trim_start().strip_prefix(']').map(|after| (title.trim().to_string(), after));
         }
     }
@@ -5164,7 +5910,7 @@ fn architecture_take_cursor_identifier(cursor: &mut ArchitectureCursor) -> Optio
 /// unescapes `\"` and `\'`.
 fn architecture_take_edge_title(cursor: &mut ArchitectureCursor) -> Option<Label> {
     if cursor.rest.starts_with('"') || cursor.rest.starts_with('\'') {
-        let (text, rest) = architecture_take_quoted(cursor.rest)?;
+        let (text, rest) = take_quoted_text(cursor.rest)?;
         cursor.rest = rest.trim_start();
         return cursor.rest.starts_with(']').then(|| Label::sanitize(text.trim()));
     }
@@ -5239,19 +5985,68 @@ fn split_block_cells(statement: &str) -> Result<Vec<String>, ParseError> {
     Ok(cells)
 }
 
-fn parse_treemap_entry(statement: &str) -> Result<(Label, Option<f64>), ParseError> {
-    let (label, value) = match statement.rsplit_once(':') {
-        Some((label, value)) => {
-            let value = value.trim().parse::<f64>().ok().filter(|value| value.is_finite() && *value > 0.0)
-                .ok_or_else(|| ParseError::UnexpectedToken(format!("Treemap leaf values must be positive numbers: {}", statement)))?;
-            (label.trim(), Some(value))
+fn parse_treemap_entry(statement: &str) -> Result<(Label, Option<f64>, Option<String>), ParseError> {
+    let missing_label = || ParseError::UnexpectedToken(format!("Treemap labels must use double quotes: {statement}"));
+    let body = statement.strip_prefix('"').ok_or_else(missing_label)?;
+    let mut escape = false;
+    let end = body.char_indices().find_map(|(i, c)| {
+        if escape { escape = false; return None; }
+        if c == '\\' { escape = true; return None; }
+        (c == '"').then_some(i)
+    }).ok_or_else(missing_label)?;
+    if body[..end].trim().is_empty() { return Err(missing_label()); }
+    let suffix = body[end + 1..].trim();
+    let (value, class) = if let Some((value, class)) = suffix.split_once(":::") {
+        let class = class.trim();
+        if !block_identifier(class) {
+            return Err(ParseError::UnexpectedToken(format!("Invalid Treemap class: {class}")));
         }
-        None => (statement.trim(), None),
+        (value.trim(), Some(class.to_owned()))
+    } else { (suffix, None) };
+    let value = if value.is_empty() { None } else {
+        Some(value.strip_prefix(':').and_then(|raw| raw.trim().parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0)
+            .ok_or_else(|| ParseError::UnexpectedToken(format!("Treemap leaf values must be positive numbers: {statement}")))?)
     };
-    let label = label.strip_prefix('"').and_then(|value| value.strip_suffix('"'))
-        .filter(|value| !value.trim().is_empty())
-        .ok_or_else(|| ParseError::UnexpectedToken(format!("Treemap labels must use double quotes: {}", statement)))?;
-    Ok((Label::sanitize(label), value))
+    Ok((Label::sanitize(&body[..end].replace("\\\"", "\"")), value, class))
+}
+
+// Only the documented leading scalar heading is supported. The general
+// accessibility preprocessor strips the header, so verify the original bytes.
+fn radar_header_title(input: &str) -> Result<Option<Label>, ParseError> {
+    let invalid = || ParseError::UnexpectedToken("Radar frontmatter only supports one non-empty scalar title.".into());
+    let mut lines = input.lines().skip_while(|line| {
+        let line = line.trim();
+        line.is_empty() || line.starts_with("%%")
+    });
+    if lines.next().map(str::trim) != Some("---") {
+        return Ok(None);
+    }
+    let mut title = None;
+    for line in lines {
+        let trimmed = line.trim();
+        if trimmed == "---" {
+            return Ok(title);
+        }
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let value = line.strip_prefix("title:").filter(|_| title.is_none()).ok_or_else(invalid)?.trim();
+        let value = match value.chars().next() {
+            Some(quote @ ('"' | '\'')) => {
+                let quoted = value[quote.len_utf8()..].strip_suffix(quote).ok_or_else(invalid)?;
+                if quoted.contains(quote) { return Err(invalid()); }
+                quoted.trim()
+            }
+            Some('[' | '{' | '|' | '>' | '&' | '*' | '!' | '#') | None => return Err(invalid()),
+            Some(_) => value,
+        };
+        let label = Label::sanitize(value);
+        if label.is_empty() || value.chars().count() > 120 {
+            return Err(invalid());
+        }
+        title = Some(label);
+    }
+    Err(ParseError::UnexpectedToken("Radar frontmatter is missing its closing delimiter.".into()))
 }
 
 fn parse_radar_named_item(statement: &str, kind: &str) -> Result<(String, Label), ParseError> {
@@ -5275,18 +6070,160 @@ fn parse_radar_bound(value: &str, name: &str) -> Result<f64, ParseError> {
         .ok_or_else(|| ParseError::UnexpectedToken(format!("Radar {} must be a finite number: {}", name, value)))
 }
 
+fn wardley_outside_quotes(line: &str) -> impl Iterator<Item = (usize, char)> + '_ {
+    let mut quote = None;
+    let mut escaped = false;
+    line.char_indices().filter(move |&(index, ch)| {
+        if let Some(delimiter) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == delimiter {
+                quote = None;
+            }
+            return false;
+        }
+        if ch == '"' || (ch == '\'' && line[..index].ends_with('+')) {
+            quote = Some(ch);
+            return false;
+        }
+        true
+    })
+}
+
+fn wardley_without_comment(line: &str) -> &str {
+    wardley_outside_quotes(line).find(|&(i, ch)| ch == '%' && line[i..].starts_with("%%"))
+        .map_or(line, |(i, _)| line[..i].trim_end())
+}
+
+fn wardley_take_note(value: &str) -> Result<WardleyNote, ParseError> {
+    let invalid = || ParseError::UnexpectedToken(format!(
+        "Wardley notes require text in double quotes and normalized [visibility, evolution] coordinates: {value}"
+    ));
+    let (text, rest) = value.starts_with('"').then(|| take_quoted_text(value)).flatten().ok_or_else(invalid)?;
+    let coordinates = rest.trim().strip_prefix('[').and_then(|r| r.strip_suffix(']')).ok_or_else(invalid)?;
+    let (visibility, evolution) = coordinates.split_once(',').filter(|(_, e)| !e.contains(',')).ok_or_else(invalid)?;
+    let coordinate = |part: &str| part.trim().parse::<f64>().ok()
+        .filter(|value| (0.0..=1.0).contains(value)).ok_or_else(invalid);
+    let text = Label::sanitize(&text);
+    if text.is_empty() { return Err(invalid()); }
+    Ok(WardleyNote { text, x: coordinate(evolution)?, y: coordinate(visibility)? })
+}
+
+fn wardley_component_offset(value: &str) -> Result<(&str, Option<WardleyLabelOffset>), ParseError> {
+    let split = |text: &str| -> Option<usize> {
+        wardley_outside_quotes(text).filter(|&(_, ch)| ch == '[').map(|(i, _)| i)
+            .last().filter(|&i| text[..i].trim_end().strip_suffix("label").is_some_and(|prefix| prefix.trim_end().ends_with(']')))
+    };
+    let Some(bracket) = split(value) else { return Ok((value, None)); };
+    let invalid = || ParseError::UnexpectedToken(format!("Wardley label offsets require a finite signed [x, y] pair within ±2048 drawing units: {value}"));
+    let prefix = value[..bracket].trim_end().strip_suffix("label").ok_or_else(invalid)?.trim_end();
+    if split(prefix).is_some() { return Err(invalid()); }
+    let body = value[bracket + 1..].trim().strip_suffix(']').ok_or_else(invalid)?;
+    let (x, y) = body.split_once(',').filter(|(_, y)| !y.contains(',')).ok_or_else(invalid)?;
+    let number = |raw: &str| raw.trim().parse::<f64>().ok()
+        .filter(|n| (-2048.0..=2048.0).contains(n)).ok_or_else(invalid);
+    Ok((prefix, Some(WardleyLabelOffset { x: number(x)?, y: number(y)? })))
+}
+
+fn wardley_beta_link(line: &str) -> Result<Option<WardleyDependency>, ParseError> {
+    use WardleyLinkKind::*;
+    const ARROWS: [(&str, WardleyLinkKind); 6] = [
+        ("-.->", Dashed), ("-->", Dependency), ("->", Dependency),
+        ("+<>", BidirectionalFlow), ("+>", Flow), ("+<", ReverseFlow),
+    ];
+    let invalid = || ParseError::UnexpectedToken(format!("Invalid Wardley link: {line}"));
+    for (i, ch) in wardley_outside_quotes(line) {
+        if ch == ';' { break; }
+        let tail = &line[i..];
+        let mut inline_label = None;
+        let (kind, rest) = if let Some(quoted) = tail.strip_prefix("+'") {
+            let mut label = String::new();
+            let mut chars = quoted.char_indices();
+            let mut close = None;
+            while let Some((j, ch)) = chars.next() {
+                match ch {
+                    '\'' => { close = Some(j); break; }
+                    '\\' => match chars.next() {
+                        Some((_, escaped @ ('\'' | '\\'))) => label.push(escaped),
+                        _ => return Err(invalid()),
+                    },
+                    other => label.push(other),
+                }
+            }
+            let j = close.ok_or_else(invalid)?;
+            let arrow = quoted[j + 1..].trim_start();
+            let (token, kind) = [("<>", BidirectionalFlow), (">", Flow), ("<", ReverseFlow)]
+                .into_iter().find(|(token, _)| arrow.starts_with(token)).ok_or_else(invalid)?;
+            inline_label = Some(Label::sanitize(label.trim()));
+            (kind, &arrow[token.len()..])
+        } else if let Some((token, kind)) = ARROWS.iter().find(|(token, _)| tail.starts_with(token)) {
+            (*kind, &tail[token.len()..])
+        } else {
+            continue;
+        };
+        let (end, note) = match wardley_outside_quotes(rest).find(|&(_, c)| c == ';') {
+            Some((j, _)) => (&rest[..j], Some(rest[j + 1..].trim())),
+            None => (rest, None),
+        };
+        let end = end.trim();
+        if end.is_empty() || end.starts_with(['<', '>']) || note.is_some_and(str::is_empty)
+            || wardley_outside_quotes(end).any(|(j, _)| end[j..].starts_with("+'")
+                || ARROWS.iter().any(|(token, _)| end[j..].starts_with(token))) {
+            return Err(invalid());
+        }
+        let from = wardley_name(&line[..i]); let to = wardley_name(end);
+        if from.is_empty() || to.is_empty() { return Err(invalid()); }
+        let label = inline_label.or_else(|| note.map(|text| Label::sanitize(text.trim_matches('"'))));
+        return Ok(Some(WardleyDependency { from, to, kind: Some(kind), label }));
+    }
+    Ok(None)
+}
+
 fn wardley_name(value: &str) -> String {
     value.trim().trim_matches('"').to_string()
 }
 
 fn parse_packet_label(label: &str, statement: &str) -> Result<Label, ParseError> {
-    label.strip_prefix('"').and_then(|value| value.strip_suffix('"'))
-        .filter(|value| !value.trim().is_empty())
-        .map(Label::sanitize)
-        .ok_or_else(|| ParseError::UnexpectedToken(format!("Packet labels must use non-empty double quotes: {}", statement)))
+    let invalid = || ParseError::UnexpectedToken(format!("Packet labels must use non-empty double quotes: {}", statement));
+    let body = label.strip_prefix('"').ok_or_else(invalid)?;
+    let mut escaped = false;
+    for (i, c) in body.char_indices() {
+        if c == '"' && !escaped {
+            let rest = body[i + 1..].trim();
+            if body[..i].trim().is_empty() || (!rest.is_empty() && !rest.starts_with("%%")) {
+                return Err(invalid());
+            }
+            return Ok(Label::sanitize(&body[..i]));
+        }
+        escaped = c == '\\' && !escaped;
+    }
+    Err(invalid())
 }
 
-fn parse_venn_named(value: &str, kind: &str) -> Result<(String, Label), ParseError> {
+fn parse_venn_named(value: &str, kind: &str) -> Result<(String, Label, Option<f64>), ParseError> {
+    let mut quoted = false;
+    let mut escaped = false;
+    let mut suffix = None;
+    for (index, c) in value.char_indices() {
+        if c == '"' && !escaped {
+            quoted = !quoted;
+        } else if c == ':' && !quoted {
+            suffix = Some(index);
+            break;
+        }
+        escaped = c == '\\' && !escaped;
+    }
+    let (value, size) = match suffix {
+        Some(i) => {
+            let size = value[i + 1..].trim().parse::<f64>().ok()
+                .filter(|n| n.is_finite() && *n >= 0.0 && *n <= 1e12)
+                .ok_or_else(|| ParseError::UnexpectedToken(format!("Invalid Venn {kind} size: {value}")))?;
+            (value[..i].trim_end(), Some(size))
+        }
+        None => (value, None),
+    };
     let (id, label) = match value.trim().split_once('[') {
         Some((id, label)) => (id.trim().to_string(), Label::sanitize(label.strip_suffix(']').and_then(|label| label.strip_prefix('"')).and_then(|label| label.strip_suffix('"')).ok_or_else(|| ParseError::UnexpectedToken(format!("Venn {} labels must use id[\"Label\"] syntax: {}", kind, value)))?)),
         // A bare name such as `set A<br/>B` has no explicit id: derive it from
@@ -5299,7 +6236,33 @@ fn parse_venn_named(value: &str, kind: &str) -> Result<(String, Label), ParseErr
         }
     };
     if id.is_empty() || label.trim().is_empty() { return Err(ParseError::UnexpectedToken(format!("Venn {} values cannot be empty: {}", kind, value))); }
-    Ok((id, label))
+    Ok((id, label, size))
+}
+
+fn validate_venn_sizes(sets: &[VennSet], unions: &[VennUnion]) -> Result<(), ParseError> {
+    if !sets.iter().any(|s| s.size.is_some()) && !unions.iter().any(|u| u.size.is_some()) {
+        return Ok(());
+    }
+    let fail = |message: &str| ParseError::UnexpectedToken(message.to_owned());
+    if sets.len() != 2 || unions.len() > 1 {
+        return Err(fail("Weighted Venn requires two sets and at most one declared overlap."));
+    }
+    let (Some(a), Some(b)) = (sets[0].size, sets[1].size) else {
+        return Err(fail("Declare both set sizes before using a weighted overlap."));
+    };
+    let smaller = a.min(b);
+    if smaller < 1e-9 || a.max(b) / smaller > 10_000.0 {
+        return Err(fail("Weighted Venn requires positive, visibly scaled set sizes (maximum ratio 10,000:1)."));
+    }
+    if let Some(union) = unions.first() {
+        if union.sets.len() != 2 || union.sets[0] == union.sets[1] {
+            return Err(fail("A weighted overlap must reference each of the two declared sets once."));
+        }
+        if !union.size.is_some_and(|n| n <= smaller) {
+            return Err(fail("A weighted overlap needs an explicit size between zero and the smaller set size."));
+        }
+    }
+    Ok(())
 }
 
 fn parse_swimlane_lane(value: &str) -> Result<(String, Label), ParseError> {
@@ -5368,6 +6331,34 @@ fn parse_block_cell(value: &str, canonical: bool) -> Result<BlockCell, ParseErro
     Ok(BlockCell { id: id.to_string(), label: Label::sanitize(label), span, shape })
 }
 
+fn block_arrow_caption(statement: &str) -> Option<(&str, &str, &str)> {
+    let (before, after) = statement.split_once('"')?;
+    let (caption, end) = after.split_once('"')?;
+    let from = before.trim_end().strip_suffix("--")?.trim();
+    let to = end.trim_start().strip_prefix("-->")?.trim();
+    (block_identifier(from) && block_identifier(to) && !caption.trim().is_empty())
+        .then_some((from, caption, to))
+}
+
+fn block_caption_at(line: &[String], word: usize) -> Option<(usize, BlockRelationship)> {
+    if !line[word].contains("--") && !line.get(word + 1).is_some_and(|s| s.starts_with("--")) {
+        return None;
+    }
+    // Longest possible tokenization: A | -- | "caption" | --> | B.
+    for end in word + 1..=line.len().min(word + 5) {
+        let statement = line[word..end].join(" ");
+        if let Some((from, caption, to)) = block_arrow_caption(&statement) {
+            return Some((end, BlockRelationship {
+                from: from.to_owned(),
+                to: to.to_owned(),
+                arrow_at_target: true,
+                label: Some(Label::sanitize(caption)),
+            }));
+        }
+    }
+    None
+}
+
 fn parse_block_relationship(statement: &str) -> Result<BlockRelationship, ParseError> {
     let (from, to, arrow_at_target) = if let Some((from, to)) = statement.split_once("-->") {
         (from, to, true)
@@ -5381,7 +6372,7 @@ fn parse_block_relationship(statement: &str) -> Result<BlockRelationship, ParseE
     if !block_identifier(from) || !block_identifier(to) {
         return Err(ParseError::UnexpectedToken(format!("Block relationships require declared block identifiers: {}", statement)));
     }
-    Ok(BlockRelationship { from: from.to_string(), to: to.to_string(), arrow_at_target })
+    Ok(BlockRelationship { from: from.to_string(), to: to.to_string(), arrow_at_target, label: None })
 }
 
 struct ParsedBlockGrid {
@@ -5530,6 +6521,13 @@ fn parse_block_grid(
             return Err(ParseError::UnexpectedToken(
                 "Block diagrams cannot contain 'end' without an open nested block.".to_string(),
             ));
+        }
+        if flow {
+            if let Some((end, edge)) = line.and_then(|line| block_caption_at(line, position.word)) {
+                relationships.push(edge);
+                position.word = end;
+                continue;
+            }
         }
         if let Some(end) = line.and_then(|line| block_relationship_end(line, position.word)) {
             let statement = line.unwrap()[position.word..end].join(" ");
@@ -5746,6 +6744,41 @@ fn parse_kanban_item(statement: &str, prefix: &str, index: usize) -> Result<(Str
     Ok((format!("{}-{}", prefix, index), Label::sanitize(statement.trim())))
 }
 
+fn requirement_first_token(text: &str) -> Option<(&str, &str)> {
+    let text = text.trim_start();
+    let end = if let Some(quoted) = text.strip_prefix('"') {
+        quoted.find('"')? + 2
+    } else {
+        text.find(char::is_whitespace).unwrap_or(text.len())
+    };
+    let (token, rest) = text.split_at(end);
+    (!token.is_empty()).then(|| (token, rest.trim_start()))
+}
+
+fn requirement_text(text: &str) -> Result<Label, ParseError> {
+    let raw = if let Some(quoted) = text.strip_prefix('"') {
+        quoted.strip_suffix('"')
+            .ok_or_else(|| ParseError::UnexpectedToken(format!("Unclosed requirement text: {text}")))?
+    } else {
+        text
+    };
+    let label = Label::sanitize(raw);
+    if label.is_empty() {
+        return Err(ParseError::UnexpectedToken("Requirement property cannot be empty".to_string()));
+    }
+    Ok(label)
+}
+
+fn requirement_name(text: &str) -> Result<Label, ParseError> {
+    let (token, rest) = requirement_first_token(text)
+        .ok_or_else(|| ParseError::UnexpectedToken(format!("Invalid requirement name: {text}")))?;
+    if !rest.is_empty() ||
+        (!token.starts_with('"') && !token.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))) {
+        return Err(ParseError::UnexpectedToken(format!("Invalid requirement name: {text}")));
+    }
+    requirement_text(token)
+}
+
 /// Iterate the body lines after the diagram header: skips leading blank and
 /// `%%` lines, then the header line itself. Family parsers use this instead
 /// of a blind `lines().skip(1)` so front-matter-blanked, directive-prefixed,
@@ -5769,9 +6802,45 @@ fn body_lines(input: &str) -> impl Iterator<Item = &str> {
 
 pub fn parse_input(input: &str) -> Result<DiagramAst, ParseError> {
     let stripped = crate::accessibility::strip_accessibility(input);
-    let input = strip_leading_comment_lines(&stripped);
-    let mut parser = Parser::new(&input);
-    parser.parse()
+    let source = strip_leading_comment_lines(&stripped);
+    let header = source.lines().next().map(str::trim);
+    if matches!(header, Some("railroad-ebnf-beta" | "railroad-peg-beta" | "railroad-abnf-beta" | "railroad-beta")) {
+        return Ok(DiagramAst::Railroad(crate::railroad::parse(&source)?));
+    }
+    let mut parser = Parser::new(&source);
+    let mut diagram = if header.is_some_and(|h| h.starts_with("gitGraph")) {
+        let name = crate::gitgraph_config::primary(input)?;
+        parser.parse_gitgraph(name.as_deref().unwrap_or("main"))?
+    } else { parser.parse()? };
+    if let DiagramAst::DirectoryTree(chart) = &mut diagram {
+        crate::treeview::configure(chart, input)?;
+    }
+    if let DiagramAst::Treemap(chart) = &mut diagram {
+        chart.options = crate::treemap_config::read(input)?;
+    }
+    if let DiagramAst::Quadrant(chart) = &mut diagram {
+        chart.options = crate::quadrant_config::read(input)?;
+    }
+    if let DiagramAst::Radar(chart) = &mut diagram {
+        if let Some(title) = radar_header_title(input)? {
+            if !chart.title.is_empty() {
+                return Err(ParseError::UnexpectedToken("Radar title must be declared once.".into()));
+            }
+            chart.title = title;
+        }
+    }
+    if let DiagramAst::Packet(chart) = &mut diagram {
+        let (title, options) = crate::packet_config::read(input)?;
+        if let Some(title) = title {
+            if !chart.title.is_empty() {
+                return Err(ParseError::UnexpectedToken("Packet title must be declared once.".to_string()));
+            }
+            chart.title = title;
+        }
+        crate::packet_config::check_size(&chart.fields, options.as_ref())?;
+        chart.options = options;
+    }
+    Ok(diagram)
 }
 
 /// Remove leading blank and `%%` comment/directive lines so the diagram

@@ -836,6 +836,7 @@ export const CORPUS = [
     category: 'family-specific',
     variant: 'quoted attribute name',
     source: lines('erDiagram', '  A {', '    string "full name"', '  }'),
+    mustContain: ['full name'],
   },
   {
     id: 'er-comment',

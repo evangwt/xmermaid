@@ -60,10 +60,10 @@ pub fn layout(diagram: &IshikawaAst, config: &LayoutConfig) -> LayoutResult {
         width: effect_bounds.x + effect_bounds.width + config.padding,
         height: spine_start.y * 2.0,
     };
-    LayoutResult { pie_show_data: false, pie_title: None, subgraph_boxes: Vec::new(),
+    LayoutResult { gantt_timeline: None, pie_show_data: false, pie_title: None, subgraph_boxes: Vec::new(),
         nodes: vec![], edges: vec![], dimensions,
         pie_slices: vec![], xy_chart: None, sankey: None, quadrant_chart: None, block_diagram: None, kanban_board: None,
-        treemap: None, radar: None, packet: None, venn: None, swimlanes: None, sequence: None, wardley: None, cynefin: None,
+        treemap: None, radar: None, packet: None, venn: None, swimlanes: None, sequence: None, wardley: None, git_graph: None, directory_tree: None, railroad: None, cynefin: None,
         ishikawa: Some(IshikawaLayout { effect: diagram.effect.clone(), effect_bounds, spine_start, spine_end, causes }),
     }
 }

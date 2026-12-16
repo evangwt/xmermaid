@@ -153,17 +153,25 @@ await renderer.renderToSVGElement(source, { theme });
 
 ## 当前支持范围
 
-覆盖 Mermaid 11.16.0 目录（30 个有文档的图表族），为部分 Mermaid 支持：
+32 个图表族可原生渲染，属于部分 Mermaid 兼容。以 Mermaid 11.16.0 为公开语法基准，原生目录另含用例图。
 
 | 图表族 | 状态 |
 | --- | --- |
 | `flowchart` / `graph` | **核心。** 原生覆盖最深 —— 见下 |
-| `user-journey`、`gantt`、`pie` | 当前完全支持 |
+| `user-journey`、`gantt`、`pie` | 支持核心语法，限制见下 |
 | Kanban `@{ }` 元数据 | `ticket` 上卡片，`assigned`/`priority` 作副文本，未知键警告后忽略 |
 | `sequenceDiagram`、`classDiagram`、`stateDiagram`、`erDiagram` | 部分支持 —— 各族核心语法深度覆盖 |
-| `mindmap`、`timeline`、`gitgraph`、`requirementDiagram`、`quadrantChart`、`zenuml`、`sankey`、`xychart-beta`、`block` / `block-beta`、`packet`、`venn-beta`、`kanban`、`architecture-beta`、`C4*`、`radar-beta`、`treemap`、`swimlane`、`ishikawa`、`event-modeling`、`wardley`、`cynefin`、`treeview` | 部分支持 —— 核心结构原生渲染；高级样式暂不支持 |
+| `mindmap`、`timeline`、`gitgraph`、`requirementDiagram`、`quadrantChart`、`zenuml`、`sankey`、`xychart-beta`、`block` / `block-beta`、`packet`、`venn-beta`、`kanban`、`architecture-beta`、`C4*`、`radar-beta`、`treemap`、`swimlane`、`ishikawa`、`event-modeling`、`wardley`、`cynefin`、`treeview`、`usecase` | 部分支持 —— 核心结构原生渲染；高级样式暂不支持 |
 
-所有图表族接受 `accTitle` / `accDescr` 可访问性指令与 `---` frontmatter。`planned` 的图表族在 WASM 渲染前被拒绝 —— 绝不半渲染。
+`gitGraph` 仍为部分支持：提交沿分支按声明顺序排列，支持 `LR:`、`TB:`、`BT:`。开启 `parallelCommits: true` 会提示，仍按时间轴渲染。
+
+**象限图（部分支持）：** 开头的 `config.quadrantChart.chartWidth` 和 `chartHeight` 可设图幅尺寸（256–2048 的整数）。`config.themeVariables` 下支持四个 `quadrantNTextFill`，仅用不透明十六进制颜色或基本色名设置各自象限标题，不影响轴、点和其他象限。其他主题项不支持。过长的水平轴文字可折行，不改变点位。
+
+**Railroad EBNF（部分支持）：** 引号终结符、规则引用、串联、分岔及分号分隔的多个规则。引用不展开、不执行。支持括号分组与嵌套。元素或整组的后缀 `?`、`+`、`*` 绘制旁路与回环。支持 ISO 方括号可选组与花括号零次或多次组，可和圆括号嵌套。暂不支持排除、特殊序列、ABNF、PEG 与构造器记法。
+
+**Packet（部分支持）：** 支持单个位、正向范围、位宽、标题，以及 `config.packet` 下的位序、位号和每行位数（整数 1–128）。主题只支持 `config.themeVariables.packet.startByteColor`（不透明十六进制色值或基本色名，为保证可读性可能调整明度）；其他样式暂不支持。未配置时保留原来的无位号显示。
+
+`accTitle` / `accDescr` 提供可访问元数据。识别 front matter 不代表支持任意配置键或自定义 CSS。不支持的图表族在 WASM 渲染前被拦截。
 
 **流程图（核心）：**
 
@@ -180,14 +188,16 @@ await renderer.renderToSVGElement(source, { theme });
 - `classDiagram` —— 完整关系语法、成员块、namespace、`direction`、`classDef` / `cssClass` 样式、以虚线连接便签盒渲染的 note；`click` 降级为警告
 - `stateDiagram` —— choice/fork/join 伪状态、备注、复合状态（扁平化并警告）
 - `zenuml` —— 调用、返回、participant/actor 声明、`create`/`destroy` 生命周期、sequence 风格 `->>` / `-->>` 箭头，以及以 sequence 风格帧渲染的 `if` / `else` / `loop` / `for` / `while` 控制块
-- `wardley` —— 锚点、组件、依赖、地图标题，以及以虚线进化箭头渲染的 `evolve` 指令
-- `erDiagram` —— 完整鸦脚基数语法，属性块带 PK/FK/UK 标记
+- `wardley` —— 锚点、组件、依赖、地图标题，以及以虚线进化箭头渲染的 `evolve` 指令；`wardley-beta` 遵循 Mermaid 的 `[可见度, 演化度]` 顺序并支持普通行尾 `%%` 注释，原生 `wardley` 保留 `[演化度, 可见度]`。
+- `erDiagram`：鸦脚基数、无引号 ID 可用的文档英文基数、顶层 TB/BT/LR/RL，以及带 PK/FK/UK 的实体属性。
 
-**甘特 · 饼图 · 旅程：** 完全支持 —— 日期、时长、里程碑、工作日 `excludes`；扇区、标题、`showData`；任务、评分、分区。
+**甘特 · 饼图 · 旅程：** 甘特图支持显式日期或任务依赖、时长、里程碑、工作日排除及日期轴。完整输入日期可按声明顺序使用 YYYY、MM、DD，支持短横线、斜杠、点号或紧凑写法；排除日期也可写成 ISO YYYY-MM-DD。只在启用 `excludes weekends` 时，`weekend friday` 排除周五和周六；`weekend saturday` 与默认设置相同，排除周六和周日。Unix `X` / `x` 时间轴保留毫秒级 UTC 刻度，任务名称不改变条形时长。只写时长时从前一任务实际完成后起算，第一项需要显式起点。`until` 以所引用任务中最早的开始时间为结束锚点。无效公历日期和缺失、歧义或成环的任务依赖会报错，不生成猜测的时间。同日 `HH:mm` 使用不带日历日期和时区的钟表时间；带时长的钟表里程碑画在区间中点，后续任务从实际结束接续。竖标记 `vert` 在开始时刻画线，不占任务行，标题带对应时间。暂不支持跨午夜的纯钟表时间和自定义刻度间隔。饼图支持扇区、标题和 `showData`；旅程支持分区、评分、任务和参与者。
 
 **树状图 · 思维导图：** 同级子树保持源文件顺序，每棵子树各占一个分区。
 
-**区块图：** `block` 按 `columns N` 排列单元、`space` 与复合块，源文件换行不强制换行。跨度在当前行放不下时整体移至下一行，超过 N 则拒绝；不指定 N 时水平延展。`block-beta` 保留原有的逐行布局。具名或匿名复合块可单独指定列数；连接（`--`、`-->`）可指向嵌套单元。相邻且轴向对齐的同级单元之间的两条普通箭头分道显示。标准区块图支持带引号标签的圆角矩形、胶囊、子程序、圆柱、圆、双圆、菱形及六边形，暂不支持其他特殊形状、边标签与类样式。
+**区块图：** `block` 按 `columns N` 排列单元、`space` 与复合块，源文件换行不强制换行。跨度在当前行放不下时整体移至下一行，超过 N 则拒绝；不指定 N 时水平延展。`block-beta` 保留原有的逐行布局。具名或匿名复合块可单独指定列数；连接（`--`、`-->`）可指向嵌套单元。相邻且轴向对齐的同级单元之间的两条普通箭头分道显示。标准区块图支持带引号标签的圆角矩形、胶囊、子程序、圆柱、圆、双圆、菱形及六边形，标准 `block` 支持 `A -- "标签" --> B`，其他边标签写法、特殊形状和类样式不在此范围。
+
+**用例图 · 位域图 · C4：** 用例图支持参与者、用例、平级系统边界及可校验关系。位域图保持位宽，放不下的标签改用带编号和起止位的图内说明。C4 的关系标签发生重叠且有安全位置时，可沿自己的连线移动锚点，作者偏移和关系端点不变。
 
 **架构图：** `architecture-beta` —— 服务可带可选图标（`cloud`、`database`、`disk`、`internet`、`server` 绘制字形，其他名称显示 `?`）、可选图标文本与可选标题；分组渲染为带框盒子，标题栏可带图标，并通过 `in <父分组>` 嵌套；连接点（含 `junction j in <分组>`）；关系 `--`、`-->`、`<--`、`<-->` 可带 `-[标题]` 标签，`{group}` 端点接到所在分组的边框；`title`、`accTitle`、`accDescr` 作为元数据保留。端口字母（`T|B|L|R`）会被解析，但连线接在布局路由到的位置；`align row|column` 提示会被解析并记录但不强制，并以非阻断 warning 说明。
 

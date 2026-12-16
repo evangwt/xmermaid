@@ -11,26 +11,27 @@ pub fn layout(chart: &TreemapAst, config: &LayoutConfig) -> LayoutResult {
     let roots = chart.nodes.iter().enumerate()
         .filter_map(|(index, node)| node.parent.is_none().then_some(index))
         .collect::<Vec<_>>();
+    let padding = chart.options.as_ref().and_then(|o| o.diagram_padding).map(f64::from).unwrap_or(config.padding);
     let bounds = Bounds {
-        x: config.padding,
-        y: config.padding,
+        x: padding,
+        y: padding,
         width: CHART_WIDTH,
         height: CHART_HEIGHT,
     };
     layout_children(chart, &roots, bounds, 0, &mut result);
-    LayoutResult { pie_show_data: false, pie_title: None, subgraph_boxes: Vec::new(),
+    LayoutResult { gantt_timeline: None, pie_show_data: false, pie_title: None, subgraph_boxes: Vec::new(),
         nodes: vec![],
         edges: vec![],
-        dimensions: Dimensions { width: CHART_WIDTH + config.padding * 2.0, height: CHART_HEIGHT + config.padding * 2.0 },
+        dimensions: Dimensions { width: CHART_WIDTH + padding * 2.0, height: CHART_HEIGHT + padding * 2.0 },
         pie_slices: vec![],
         xy_chart: None,
         sankey: None,
         quadrant_chart: None,
         block_diagram: None,
         kanban_board: None,
-        treemap: Some(TreemapLayout { nodes: result }),
+        treemap: Some(TreemapLayout { nodes: result, options: chart.options.clone() }),
         radar: None,
-        packet: None, venn: None, swimlanes: None, sequence: None, ishikawa: None, wardley: None, cynefin: None,
+        packet: None, venn: None, swimlanes: None, sequence: None, ishikawa: None, wardley: None, git_graph: None, directory_tree: None, railroad: None, cynefin: None,
     }
 }
 
@@ -67,6 +68,7 @@ fn layout_children(
             bounds: child_bounds,
             depth,
             is_leaf: children.is_empty(),
+            style: node.style.clone(),
         });
         if !children.is_empty() {
             let content = Bounds {

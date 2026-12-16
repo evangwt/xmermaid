@@ -1,7 +1,7 @@
 # AI-emitted Mermaid syntax — renderer gap scan
 
-- Generated: 2026-12-15T11:37:46.804Z
-- Renderer: `@evangwt/xmermaid@1.0.0` (Mermaid compatibility target 11.16.0)
+- Generated: 2026-12-16T22:56:55.944Z
+- Renderer: `@evangwt/xmermaid@1.1.0` (Mermaid compatibility target 11.16.0)
 - Corpus: 294 probes across 30/30 documented families
 - Reproduce: `npx vitest run tests/ai-syntax-scan.test.ts`
 
@@ -250,28 +250,28 @@ also scanned for unescaped executable tags.
 | class-member-classifiers | class | family-specific | member classifiers ($ static, * abstract) | renders | texts=1 |
 | class-stereotype | class | family-specific | <<Service>> stereotype line | renders | texts=2 |
 | class-smart-quote-label | class | punctuation | smart quotes in relation label | renders | texts=3 |
-| state-pseudo | state | family-specific | start/end pseudostates ([*]) | renders | texts=3 |
+| state-pseudo | state | family-specific | start/end pseudostates ([*]) | renders | texts=1 |
 | state-alias | state | family-specific | state alias (state "desc" as s1) | renders | texts=2 |
-| state-composite | state | family-specific | composite state block | renders | texts=5 |
-| state-concurrent | state | family-specific | concurrent regions (--) | renders | texts=3 |
+| state-composite | state | family-specific | composite state block | renders | texts=2 |
+| state-concurrent | state | family-specific | concurrent regions (--) | renders | texts=2 |
 | state-choice | state | family-specific | choice pseudostate (<<choice>>) | renders | texts=3 |
-| state-fork | state | family-specific | fork pseudostate (<<fork>>) | renders | texts=3 |
+| state-fork | state | family-specific | fork pseudostate (<<fork>>) | renders | texts=2 |
 | state-note | state | family-specific | note right of state | renders | texts=3 |
-| state-chinese | state | labels | Chinese state name | renders | texts=2 |
+| state-chinese | state | labels | Chinese state name | renders | texts=1 |
 | er-cardinality | er | family-specific | crow-foot cardinality (\|\|--o{) | renders | texts=3 |
 | er-attributes | er | family-specific | entity attribute block with PK | renders | texts=3 |
 | er-quoted-attribute | er | family-specific | quoted attribute name | renders | texts=1 |
 | er-comment | er | structure | %% comment in er | renders | texts=3 |
-| journey-basic | user-journey | family-specific | sectioned scored task | renders | texts=1 |
+| journey-basic | user-journey | family-specific | sectioned scored task | renders | texts=2 |
 | journey-emoji | user-journey | labels | emoji in task label | renders | texts=1 |
 | journey-chinese | user-journey | labels | Chinese task and actor | renders | texts=1 |
-| gantt-basic | gantt | family-specific | dated task with done state | renders | texts=2 |
-| gantt-dateformat | gantt | family-specific | dateFormat YYYY-MM-DD | renders | texts=1 |
-| gantt-axisformat | gantt | family-specific | axisFormat directive | renders | texts=1 |
-| gantt-excludes | gantt | family-specific | excludes weekends | renders | texts=1 |
-| gantt-milestone | gantt | family-specific | milestone task | renders | texts=1 |
-| gantt-after | gantt | family-specific | after dependency | renders | texts=2 |
-| gantt-crit | gantt | family-specific | crit task state | renders | texts=1 |
+| gantt-basic | gantt | family-specific | dated task with done state | renders | texts=7 |
+| gantt-dateformat | gantt | family-specific | dateFormat YYYY-MM-DD | renders | texts=3 |
+| gantt-axisformat | gantt | family-specific | axisFormat directive | renders | texts=3 |
+| gantt-excludes | gantt | family-specific | excludes weekends | renders | texts=8 |
+| gantt-milestone | gantt | family-specific | milestone task | renders | texts=3 |
+| gantt-after | gantt | family-specific | after dependency | renders | texts=5 |
+| gantt-crit | gantt | family-specific | crit task state | renders | texts=3 |
 | pie-basic | pie | family-specific | title + numeric slices | renders | texts=3 |
 | pie-showdata | pie | family-specific | showData directive | renders | texts=3 |
 | pie-emoji | pie | labels | emoji slice labels | renders | texts=2 |
@@ -284,10 +284,10 @@ also scanned for unescaped executable tags.
 | requirement-basic | requirement | family-specific | typed requirement block | renders | texts=1 |
 | requirement-relation | requirement | family-specific | labeled semantic relationship | renders | texts=3 |
 | requirement-functional | requirement | family-specific | functionalRequirement block | renders | texts=1 |
-| gitgraph-branch-merge | gitgraph | family-specific | branch, checkout, merge | renders | texts=3 |
-| gitgraph-tag | gitgraph | family-specific | commit with tag | renders | texts=1 |
-| gitgraph-type | gitgraph | family-specific | commit type: HIGHLIGHT | renders | texts=1 |
-| gitgraph-cherry-pick | gitgraph | family-specific | cherry-pick across branches | renders | texts=3 |
+| gitgraph-branch-merge | gitgraph | family-specific | branch, checkout, merge | renders | texts=5 |
+| gitgraph-tag | gitgraph | family-specific | commit with tag | renders | texts=3 |
+| gitgraph-type | gitgraph | family-specific | commit type: HIGHLIGHT | renders | texts=2 |
+| gitgraph-cherry-pick | gitgraph | family-specific | cherry-pick across branches | renders | texts=5 |
 | c4-context | c4 | family-specific | Person/System/Rel | renders | texts=3 |
 | c4-container | c4 | family-specific | C4Container with Container() | renders | texts=2 |
 | c4-boundary | c4 | family-specific | Enterprise_Boundary block | renders | texts=2 |
@@ -297,8 +297,8 @@ also scanned for unescaped executable tags.
 | mindmap-markdown | mindmap | labels | markdown bold string node | renders | texts=2 |
 | mindmap-icon-unknown | mindmap | family-specific | unknown FontAwesome icon degrades to text | renders | texts=2 |
 | mindmap-chinese | mindmap | labels | Chinese node labels | renders | texts=2 |
-| timeline-basic | timeline | family-specific | period : event | renders | texts=1 |
-| timeline-sections | timeline | family-specific | section groupings | renders | texts=2 |
+| timeline-basic | timeline | family-specific | period : event | renders | texts=2 |
+| timeline-sections | timeline | family-specific | section groupings | renders | texts=3 |
 | timeline-multi-event | timeline | family-specific | multiple events per period | renders | texts=1 |
 | zenuml-call | zenuml | family-specific | labeled direct call | renders | texts=3 |
 | zenuml-return | zenuml | family-specific | call and return | renders | texts=4 |
@@ -340,9 +340,9 @@ also scanned for unescaped executable tags.
 | kanban-unknown-metadata-key | kanban | family-specific | unknown metadata key (warning, renders) | renders | texts=2 |
 | architecture-services | architecture | family-specific | two services with port relationship | renders | texts=2 |
 | architecture-groups | architecture | family-specific | group membership (in) | renders | texts=3 |
-| architecture-junction | architecture | family-specific | junction node | renders | texts=2 |
+| architecture-junction | architecture | family-specific | junction node | renders | texts=1 |
 | architecture-align | architecture | family-specific | align row hint (recorded, layout does not enforce it) | renders | texts=2 |
-| architecture-junction-group | architecture | family-specific | junction inside a group | renders | texts=3 |
+| architecture-junction-group | architecture | family-specific | junction inside a group | renders | texts=2 |
 | architecture-icons | architecture | family-specific | the five built-in icons and a name from another icon pack | renders | texts=7 |
 | architecture-icon-text | architecture | family-specific | icon text instead of an icon | renders | texts=3 |
 | architecture-untitled-service | architecture | family-specific | services without a title, with and without an icon | renders | texts=2 |
@@ -352,9 +352,9 @@ also scanned for unescaped executable tags.
 | architecture-group-modifier | architecture | family-specific | {group} on either end of a relationship | renders | texts=3 |
 | architecture-directives | architecture | family-specific | title, accTitle, and accDescr directives | renders | texts=1 |
 | architecture-double-hyphen-id | architecture | family-specific | an identifier that contains -- and an arrow without spaces | renders | texts=2 |
-| radar-basic | radar | family-specific | named axes + one curve | renders | texts=3 |
-| radar-two-curves | radar | family-specific | two curves | renders | texts=3 |
-| radar-graticule | radar | family-specific | graticule + ticks | renders | texts=3 |
+| radar-basic | radar | family-specific | named axes + one curve | renders | texts=4 |
+| radar-two-curves | radar | family-specific | two curves | renders | texts=5 |
+| radar-graticule | radar | family-specific | graticule + ticks | renders | texts=4 |
 | eventmodeling-basic | event-modeling | family-specific | tf timeframes | renders | texts=6 |
 | eventmodeling-reset | event-modeling | family-specific | rf reset frame | renders | texts=5 |
 | eventmodeling-readmodel | event-modeling | family-specific | readmodel entity | renders | texts=4 |
@@ -438,11 +438,11 @@ also scanned for unescaped executable tags.
 | br-state | state | labels | <br/> line break inside a state alias description | renders | texts=2 |
 | br-er | er | labels | <br/> line break inside a relationship label | renders | texts=3 |
 | br-user-journey | user-journey | labels | <br/> line break inside a task label | renders | texts=1 |
-| br-gantt | gantt | labels | <br/> line break inside a task name and a section label | renders | texts=1 |
+| br-gantt | gantt | labels | <br/> line break inside a task name and a section label | renders | texts=6 |
 | br-pie | pie | labels | <br/> line break inside a slice label | renders | texts=2 |
 | br-quadrant | quadrant | labels | <br/> line break inside a point label | renders | texts=1 |
 | br-requirement | requirement | labels | <br/> line break inside a requirement text | renders | texts=1 |
-| br-gitgraph | gitgraph | labels | <br/> line break inside a commit id | renders | texts=1 |
+| br-gitgraph | gitgraph | labels | <br/> line break inside a commit id | renders | texts=3 |
 | br-c4 | c4 | labels | <br/> line break inside a C4 element label | renders | texts=3 |
 | br-mindmap | mindmap | labels | <br/> line break inside a node label | renders | texts=2 |
 | br-timeline | timeline | labels | <br/> line break inside an event | renders | texts=1 |
@@ -453,7 +453,7 @@ also scanned for unescaped executable tags.
 | br-packet | packet | labels | <br/> line break inside a field label | renders | texts=1 |
 | br-kanban | kanban | labels | <br/> line break inside a task label | renders | texts=2 |
 | br-architecture | architecture | labels | <br/> line break inside a service label | renders | texts=2 |
-| br-radar | radar | labels | <br/> line break inside an axis label | renders | texts=3 |
+| br-radar | radar | labels | <br/> line break inside an axis label | renders | texts=4 |
 | br-event-modeling | event-modeling | labels | <br/> line break inside a frame entity | renders | texts=4 |
 | br-treemap | treemap | labels | <br/> line break inside a leaf label | renders | texts=2 |
 | br-venn | venn | labels | <br/> line break inside a set name | renders | texts=2 |

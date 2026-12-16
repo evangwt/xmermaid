@@ -47,8 +47,9 @@ pub fn get_diagram_type(ast_json: &str) -> Result<String, JsValue> {
         DiagramAst::UserJourney(_) => "user-journey",
         DiagramAst::Timeline(_) => "timeline",
         DiagramAst::Mindmap(_) => "mindmap",
-        DiagramAst::Treeview(_) => "treeview",
+        DiagramAst::Treeview(_) | DiagramAst::DirectoryTree(_) => "treeview",
         DiagramAst::Requirement(_) => "requirement",
+        DiagramAst::Usecase(_) => "usecase",
         DiagramAst::GitGraph(_) => "gitgraph",
         DiagramAst::C4(_) => "c4",
         DiagramAst::ZenUml(_) => "zenuml",
@@ -67,6 +68,7 @@ pub fn get_diagram_type(ast_json: &str) -> Result<String, JsValue> {
         DiagramAst::EventModeling(_) => "event-modeling",
         DiagramAst::Wardley(_) => "wardley",
         DiagramAst::Cynefin(_) => "cynefin",
+        DiagramAst::Railroad(_) => "railroad",
     };
 
     Ok(type_str.to_string())
@@ -127,6 +129,10 @@ pub fn default_config() -> Result<String, JsValue> {
 pub fn compute_layout(ast_json: &str) -> Result<String, JsValue> {
     let ast: DiagramAst = serde_json::from_str(ast_json)
         .map_err(|e| JsValue::from_str(&format!("Invalid AST JSON: {}", e)))?;
+    if let DiagramAst::Gantt(plan) = &ast {
+        xmermaid_parser::gantt_validation::validate_gantt_source(plan)
+            .map_err(|e| JsValue::from_str(&format!("Invalid Gantt AST: {}", e)))?;
+    }
 
     let config = build_config(&ast, None)?;
     let result = xmermaid_layout::compute_layout(&ast, &config);

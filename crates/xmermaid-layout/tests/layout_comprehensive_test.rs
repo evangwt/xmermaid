@@ -52,10 +52,10 @@ fn gantt_task_bounds_include_the_visible_task_label() {
     let layout = compute_layout(&ast, &LayoutConfig::default());
     let task = layout.nodes.first().expect("gantt task");
 
-    // The renderer uses a 14px node font. A task bar must make room for its
-    // visible label plus the same horizontal inset used by normal nodes.
     let required_width = 14.0 * "Discovery · Research".chars().count() as f64 * 0.48 + 28.0;
-    assert!(task.bounds.width >= required_width, "task bar must contain its label");
+    let scale = layout.gantt_timeline.as_ref().expect("civil axis");
+    assert!(scale.plot.x - scale.label_x >= required_width, "task label has its own column");
+    assert_eq!(task.bounds.width, 80.0, "2 days at 40px/day, independent of the label");
 }
 
 #[test]
@@ -373,7 +373,8 @@ fn test_journey_uses_multiline_labels_not_literal_backslash_n() {
     let ast = parse("journey\n  title T\n  section S\n    Task: 5: Alice").unwrap();
     let layout = compute_layout(&ast, &LayoutConfig::default());
     let node = layout.nodes.iter().find(|node| node.id == "journey-0").expect("journey node");
-    assert_eq!(node.label_lines, vec!["S · Task".to_string(), "5/5".to_string()]);
+    assert_eq!(node.label_lines, vec!["01 · Task", "S · 5/5", "Alice"]);
+    assert_eq!(layout.pie_title.as_deref(), Some("T"));
 }
 
 #[test]
@@ -390,4 +391,20 @@ fn test_c4_element_uses_multiline_labels_not_literal_backslash_n() {
     let layout = compute_layout(&ast, &LayoutConfig::default());
     let node = layout.nodes.iter().find(|node| node.id == "db").expect("c4 node");
     assert_eq!(node.label_lines, vec!["DB".to_string(), "store".to_string()]);
+}
+
+#[test]
+fn civil_gantt_bars_share_one_time_scale_even_with_unequal_captions() {
+    let ast = parse(concat!(
+        "gantt\n  dateFormat YYYY-MM-DD\n  axisFormat %m/%d\n",
+        "  section 公共上线计划\n",
+        "  一天但是名字很长，不能让文字把任务用时画长 :a, 2024-02-28, 1d\n",
+        "  B :b, after a, 2d\n",
+        "  Weekend skip :2024-03-02, 1d",
+    )).unwrap();
+    let layout = compute_layout(&ast, &LayoutConfig::default());
+    let a = &layout.nodes[0].bounds;
+    let b = &layout.nodes[1].bounds;
+    assert!((b.width / a.width - 2.0).abs() < 0.0001, "one-day width {}, two-day width {}", a.width, b.width);
+    assert!((a.right() - b.left()).abs() < 0.0001, "after starts at the end of the preceding task");
 }

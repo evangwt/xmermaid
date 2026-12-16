@@ -308,7 +308,7 @@ pub fn layout(diagram: &SequenceAst, config: &LayoutConfig) -> LayoutResult {
         })
         .collect();
 
-    LayoutResult { pie_show_data: false, pie_title: None, subgraph_boxes: Vec::new(),
+    LayoutResult { gantt_timeline: None, pie_show_data: false, pie_title: None, subgraph_boxes: Vec::new(),
         nodes: vec![],
         edges: vec![],
         dimensions: Dimensions {
@@ -362,7 +362,7 @@ pub fn layout(diagram: &SequenceAst, config: &LayoutConfig) -> LayoutResult {
         }),
         ishikawa: None,
         wardley: None,
-        cynefin: None,
+        git_graph: None, directory_tree: None, railroad: None, cynefin: None,
     }
 }
 

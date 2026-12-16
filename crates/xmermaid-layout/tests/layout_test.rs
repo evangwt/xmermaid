@@ -48,6 +48,7 @@ fn test_layout_lr_direction() {
 fn test_layout_requirement_relationships_from_left_to_right() {
     let ast = parse(
         "requirementDiagram\n\
+  direction LR\n\
   requirement Login {\n\
     id: 1\n\
     text: User must log in\n\

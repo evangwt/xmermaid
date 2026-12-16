@@ -31,6 +31,7 @@ pub fn strip_accessibility(input: &str) -> String {
     let mut in_frontmatter = false;
     let mut frontmatter_closed = false;
     let mut in_description_block = false;
+    let mut description_block = String::new();
     // Front matter is only recognized before the first meaningful line, so a
     // `---` divider inside a diagram body passes through untouched instead of
     // silently swallowing the rest of the source.
@@ -69,6 +70,14 @@ pub fn strip_accessibility(input: &str) -> String {
         if in_description_block {
             if trimmed == "}" {
                 in_description_block = false;
+                let value = description_block.trim();
+                if !value.is_empty() {
+                    metadata.description = Some(value.to_string());
+                }
+                description_block.clear();
+            } else {
+                description_block.push_str(trimmed);
+                description_block.push('\n');
             }
             continue;
         }
@@ -151,5 +160,7 @@ mod tests {
         let stripped = strip_accessibility(input);
         assert!(stripped.contains("Todo[Backlog]"));
         assert!(!stripped.contains("second line"));
+        let meta = take_accessibility_metadata().unwrap();
+        assert_eq!(meta.description.as_deref(), Some("first line\nsecond line"));
     }
 }

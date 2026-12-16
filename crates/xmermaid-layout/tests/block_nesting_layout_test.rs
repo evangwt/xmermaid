@@ -315,3 +315,43 @@ fn nested_cells_keep_a_minimum_width_and_the_grid_makes_room() {
     assert!((find(&two.blocks, "C").bounds.width - 132.0).abs() < 1e-9);
     assert!((find(&find(&two.blocks, "g").children, "A").bounds.width - 44.0).abs() < 1e-9);
 }
+
+// A valid plain rectangle keeps its full default-size caption inside the cell.
+#[test]
+fn long_plain_captions_fit_inside_nested_cells_without_touching_edges() {
+    let source = concat!(
+        "block\n",
+        "  columns 3\n",
+        "  In[\"Submit long intake request\"]\n",
+        "  block:west:2\n",
+        "    columns 2\n",
+        "    Review[\"Review purchase order\"] Route[\"Route to dispatch\"]\n",
+        "    Review --> Route\n",
+        "  end\n",
+        "  Store[\"Store receipt\"]\n",
+        "  In --> Review\n",
+        "  Route --> Store\n"
+    );
+    let ast = parse(source).expect("valid nested Block source");
+    let result = compute_layout(&ast, &config_for_ast(&ast));
+    let grid = result.block_diagram.as_ref().expect("Block grid");
+    let input = find(&grid.blocks, "In");
+    let west = find(&grid.blocks, "west");
+    let review = find(&west.children, "Review");
+    let route = find(&west.children, "Route");
+
+    // Default Live monospace text measured in Chromium; require 12px
+    // inset each side before letting text compete with the edge gutter.
+    for (block, rendered) in [(input, 184.30), (review, 148.86), (route, 120.50)] {
+        assert!(
+            block.bounds.width >= rendered + 24.0,
+            "{}: grid width {} cannot contain {}px of text plus inset",
+            block.id, block.bounds.width, rendered
+        );
+    }
+    assert_siblings_do_not_overlap(&grid.blocks);
+    assert!(review.bounds.x > west.bounds.x);
+    assert!(route.bounds.right() < west.bounds.right());
+    let actual: Vec<_> = result.edges.iter().map(|e| (e.from.as_str(), e.to.as_str())).collect();
+    assert_eq!(actual, [("Review", "Route"), ("In", "Review"), ("Route", "Store")]);
+}

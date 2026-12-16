@@ -439,8 +439,8 @@ impl<'a> Iterator for Lexer<'a> {
                         })
                     }
                     Some(&'.') => {
-                        // Could be start of dotted arrow -.-> or just a dot
-                        if let Some(&'-') = self.input.peek() {
+                        // After an inline dotted caption, the closing run starts with a dot.
+                        if self.input.clone().find(|c| *c != '.') == Some('-') {
                             let arrow = self.read_arrow();
                             let ty = if arrow.len() >= 2 {
                                 TokenType::Arrow

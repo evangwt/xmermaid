@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use xmermaid_parser::Label;
-use xmermaid_parser::ast::NodeStyle;
+use xmermaid_parser::ast::{NodeStyle, SubgraphDirection, WardleyLabelOffset, WardleyLinkKind};
 
 /// Direction of flowchart layout
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,10 +93,48 @@ pub enum NodeShape {
     DoubleCircle,
     Hexagon,
     Parallelogram,
+    ParallelogramLeft,
     Trapezoid,
+    TrapezoidTop,
     Asymmetric,
+    LeftNotchedRectangle,
+    DataStore,
+    TextBlock,
+    Card,
+    LinedProcess,
+    DividedProcess,
+    WindowPane,
+    TaggedProcess,
+    Document,
+    LinedDocument,
+    StackedDocument,
+    TaggedDocument,
+    FlippedTriangle,
+    SlopedRectangle,
+    StackedProcess,
+    PaperTape,
+    SmallStart,
+    FramedStop,
+    FilledJunction,
+    CrossedSummary,
+    FlowForkJoin,
+    DelayCap,
+    DirectStorage,
+    LinedDisk,
+    CurvedDisplay,
+    CollateHourglass,
+    BraceLeft,
+    BraceRight,
+    BracePair,
+    LightningBolt,
+    ExtractTriangle,
+    LoopLimit,
+    StoredData,
     Subroutine,
     Cylinder,
+    HorizontalCylinder,
+    UsecaseActor,
+    UsecaseEllipse,
     /// Fork/join synchronization bar.
     Bar,
 }
@@ -133,6 +171,20 @@ pub struct LayoutNode {
     /// tile rect and reserves room for it in the node size.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<LayoutIcon>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usecase: Option<LayoutUsecaseAdornment>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LayoutUsecaseAdornment {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hollow: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub business: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stereotype: Option<Label>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stereotype_lines: Vec<String>,
 }
 
 /// A rendered subgraph container box.
@@ -141,6 +193,15 @@ pub struct LayoutSubgraphBox {
     pub id: String,
     pub label: Label,
     pub bounds: Bounds,
+    /// Author-declared descendant node IDs; visual containment isn't membership.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub member_ids: Vec<String>,
+    /// A retained source direction that this layout did not apply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unapplied_direction: Option<SubgraphDirection>,
+    /// An outside edge connects directly to a member, so the outer axis wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member_direction_inherited: Option<SubgraphDirection>,
     /// Icon tile drawn in the title strip, before the label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<LayoutIcon>,
@@ -193,6 +254,12 @@ pub struct LayoutEdge {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label_lines: Option<Vec<String>>,
     pub label_position: Option<Point>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub c4_label_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub c4_label_offset: Option<Point>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub c4_slide_label: bool,
     pub style: EdgeStyle,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke_color: Option<String>,
@@ -251,6 +318,10 @@ pub enum XySeriesKind {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct XyChartSeries {
     pub kind: XySeriesKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<Label>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub point_labels: Vec<Option<Label>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bars: Vec<Bounds>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -322,6 +393,8 @@ pub struct QuadrantChartLayout {
     pub y_axis: Option<(String, String)>,
     pub quadrants: [String; 4],
     pub points: Vec<QuadrantPointLayout>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quadrant_text_fills: Option<[Option<String>; 4]>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BlockLayout {
@@ -371,10 +444,14 @@ pub struct TreemapNodeLayout {
     pub bounds: Bounds,
     pub depth: usize,
     pub is_leaf: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<xmermaid_parser::ast::NodeStyle>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TreemapLayout {
     pub nodes: Vec<TreemapNodeLayout>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<xmermaid_parser::ast::TreemapOptions>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RadarAxisLayout {
@@ -409,7 +486,11 @@ pub struct RadarLayout {
     pub graticule: RadarGraticuleShape,
     #[serde(default = "default_radar_layout_ticks")]
     pub ticks: u32,
+    #[serde(default = "default_radar_layout_legend")]
+    pub show_legend: bool,
 }
+
+fn default_radar_layout_legend() -> bool { true }
 
 fn default_radar_layout_ticks() -> u32 {
     5
@@ -425,6 +506,19 @@ pub struct PacketFieldLayout {
 pub struct PacketLayout {
     pub title: Label,
     pub fields: Vec<PacketFieldLayout>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bit_labels: Vec<PacketBitLabel>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub repeat_segment_keys: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leading_bit_color: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PacketBitLabel {
+    pub bit: u32,
+    pub center: Point,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub leading: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VennSetLayout {
@@ -432,11 +526,21 @@ pub struct VennSetLayout {
     pub label: Label,
     pub center: Point,
     pub radius: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<xmermaid_parser::ast::VennAnnotation>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VennUnionLayout {
+    #[serde(default)]
+    pub member_ids: Vec<String>,
     pub label: Label,
     pub position: Point,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<xmermaid_parser::ast::VennAnnotation>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VennLayout {
@@ -568,11 +672,17 @@ pub struct WardleyComponentLayout {
     pub label: Label,
     pub center: Point,
     pub anchor: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_offset: Option<WardleyLabelOffset>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WardleyDependencyLayout {
     pub from: String,
     pub to: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<WardleyLinkKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<Label>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WardleyLayout {
@@ -583,9 +693,19 @@ pub struct WardleyLayout {
     /// Dashed evolve arrows from the component's current position to the
     /// target evolution coordinate at the component's visibility.
     pub evolutions: Vec<WardleyEvolutionLayout>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<WardleyNoteLayout>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WardleyNoteLayout {
+    pub position: Point,
+    pub text: Label,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WardleyEvolutionLayout {
+    /// The declared source; positions alone cannot distinguish coincident components.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component: Option<String>,
     pub from: Point,
     pub to: Point,
     /// Sanitized `Evolved Label` text, drawn above the arrow midpoint.
@@ -616,9 +736,66 @@ pub struct CynefinLayout {
     pub transitions: Vec<CynefinTransitionLayout>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GanttDateTick {
+    pub x: f64,
+    pub day: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unix_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clock_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GanttVerticalMarker {
+    pub id: String,
+    pub label: Label,
+    pub label_lines: Vec<String>,
+    pub x: f64,
+    pub label_x: f64,
+    pub label_y: f64,
+    pub moment_ms: i64,
+    pub clock: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GanttTimelineLayout {
+    pub plot: Bounds,
+    pub label_x: f64,
+    pub axis_format: String,
+    pub ticks: Vec<GanttDateTick>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vertical_markers: Vec<GanttVerticalMarker>,
+}
+
+/// The editor consumes Git semantics directly rather than reverse-engineering generic node labels.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GitGraphLayout {
+    pub orientation: xmermaid_parser::ast::GitGraphOrientation,
+    pub branches: Vec<Label>,
+    pub commits: Vec<GitCommitLayout>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GitCommitLayout {
+    pub id: String,
+    pub name: Label,
+    pub branch: usize,
+    pub tag: Option<Label>,
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reverse: bool,
+    pub copied: Option<Label>,
+    pub mainline: Option<Label>,
+}
+
 /// Complete layout result
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LayoutResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gantt_timeline: Option<GanttTimelineLayout>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subgraph_boxes: Vec<LayoutSubgraphBox>,
     pub nodes: Vec<LayoutNode>,
@@ -659,6 +836,12 @@ pub struct LayoutResult {
     pub wardley: Option<WardleyLayout>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cynefin: Option<CynefinLayout>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directory_tree: Option<xmermaid_parser::ast::DirectoryTreeAst>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub railroad: Option<crate::railroad::RailroadLayout>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_graph: Option<GitGraphLayout>,
 }
 
 fn is_zero_usize(value: &usize) -> bool {

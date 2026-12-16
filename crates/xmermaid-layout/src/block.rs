@@ -52,15 +52,15 @@ pub fn layout(diagram: &BlockAst, config: &LayoutConfig) -> LayoutResult {
                 from: relationship.from.clone(),
                 to: relationship.to.clone(),
                 waypoints: vec![from.center(), to.center()],
-                label: None,
-                label_lines: None,
+                label: relationship.label.clone(),
+                label_lines: relationship.label.as_ref().map(|label| label.lines().map(str::to_owned).collect()),
                 label_position: None,
                 style: if relationship.arrow_at_target {
                     EdgeStyle::Arrow
                 } else {
                     EdgeStyle::Line
                 },
-                stroke_color: None,
+                c4_label_color: None, c4_label_offset: None, c4_slide_label: false, stroke_color: None,
                 stroke_width: None,
                 stroke_dasharray: None,
                 start_marker: None,
@@ -76,7 +76,7 @@ pub fn layout(diagram: &BlockAst, config: &LayoutConfig) -> LayoutResult {
         })
         .collect();
 
-    LayoutResult {
+    LayoutResult { gantt_timeline: None,
         pie_show_data: false,
         pie_title: None,
         subgraph_boxes: Vec::new(),
@@ -100,7 +100,7 @@ pub fn layout(diagram: &BlockAst, config: &LayoutConfig) -> LayoutResult {
         sequence: None,
         ishikawa: None,
         wardley: None,
-        cynefin: None,
+        git_graph: None, directory_tree: None, railroad: None, cynefin: None,
     }
 }
 
@@ -113,11 +113,23 @@ fn container_header_height(block: &Block) -> f64 {
     CONTAINER_HEADER_PAD + block.label.lines().count().max(1) as f64 * CONTAINER_HEADER_LINE
 }
 
-/// Preserve historical plain-grid sizing. A shaped leaf additionally reserves
-/// the caption's safe area inside its curved corners, inset rules or rings.
+/// Both plain and shaped leaves reserve caption space; the grid still keeps
+/// its historical minimum for short captions and empty cells.
 fn shape_size(block: &Block) -> (f64, f64) {
-    let Some(shape) = &block.shape else { return (0.0, 0.0) };
+    if block.label.is_empty() {
+        return (0.0, 0.0);
+    }
     let lines: Vec<_> = block.label.lines().map(str::to_owned).collect();
+    let Some(shape) = &block.shape else {
+        const INSET_X: f64 = 24.0;
+        let (width, height) = label_size(&lines, 14.0, 18.0, INSET_X, 18.0);
+        // Blocks also render in the workbench's default 12px monospace.
+        // A proportional estimate alone misses narrow Latin letters in that mode.
+        let mono_width = lines.iter().map(|line| {
+            line.chars().map(|c| if c.is_ascii() { 7.25 } else { 12.5 }).sum::<f64>()
+        }).fold(0.0, f64::max);
+        return (width.max(mono_width + INSET_X), height);
+    };
     let (w, h) = label_size(&lines, 18.0, 21.0, 32.0, 22.0);
     match shape {
         NodeShape::Circle | NodeShape::DoubleCircle => {

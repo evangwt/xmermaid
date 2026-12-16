@@ -30,8 +30,9 @@ fn test_get_diagram_type_flowchart() {
         DiagramAst::UserJourney(_) => "user-journey",
         DiagramAst::Timeline(_) => "timeline",
         DiagramAst::Mindmap(_) => "mindmap",
-        DiagramAst::Treeview(_) => "treeview",
+        DiagramAst::Treeview(_) | DiagramAst::DirectoryTree(_) => "treeview",
         DiagramAst::Requirement(_) => "requirement",
+        DiagramAst::Usecase(_) => "usecase",
         DiagramAst::GitGraph(_) => "gitgraph",
         DiagramAst::C4(_) => "c4",
         DiagramAst::ZenUml(_) => "zenuml",
@@ -50,6 +51,7 @@ fn test_get_diagram_type_flowchart() {
         DiagramAst::EventModeling(_) => "event-modeling",
         DiagramAst::Wardley(_) => "wardley",
         DiagramAst::Cynefin(_) => "cynefin",
+        DiagramAst::Railroad(_) => "railroad",
     };
     assert_eq!(type_str, "flowchart");
 }
@@ -111,7 +113,9 @@ fn test_compute_layout_user_journey_tasks() {
 
     assert_eq!(result.nodes.len(), 2);
     assert_eq!(result.edges.len(), 1);
-    assert!(result.nodes[0].label.contains("Explore · Find product"));
+    assert_eq!(result.nodes[0].label_lines, vec!["01 · Find product", "Explore · 5/5", "Buyer"]);
+    assert_eq!(result.edges[0].from, "journey-0");
+    assert_eq!(result.edges[0].to, "journey-1");
 }
 
 #[test]

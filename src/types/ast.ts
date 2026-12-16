@@ -10,8 +10,43 @@ export type NodeShape =
   | 'stadium'
   | 'subroutine'
   | 'parallelogram'
+  | 'parallelogram_left'
   | 'trapezoid'
+  | 'trapezoid_top'
   | 'asymmetric'
+  | 'left_notched_rectangle'
+  | 'data_store'
+  | 'text_block'
+  | 'card'
+  | 'lined_process'
+  | 'divided_process'
+  | 'window_pane'
+  | 'tagged_process'
+  | 'document'
+  | 'lined_document'
+  | 'stacked_document'
+  | 'tagged_document'
+  | 'flipped_triangle'
+  | 'sloped_rectangle'
+  | 'stacked_process'
+  | 'paper_tape'
+  | 'small_start'
+  | 'framed_stop'
+  | 'filled_junction'
+  | 'crossed_summary'
+  | 'flow_fork_join'
+  | 'delay_cap'
+  | 'direct_storage'
+  | 'lined_disk'
+  | 'curved_display'
+  | 'collate_hourglass'
+  | 'brace_left'
+  | 'brace_right'
+  | 'brace_pair'
+  | 'lightning_bolt'
+  | 'extract_triangle'
+  | 'loop_limit'
+  | 'stored_data'
   | 'cylinder';
 
 export type EdgeStyle = 'arrow' | 'line' | 'dotted' | 'thick' | 'invisible';
@@ -33,6 +68,7 @@ export interface NodeStyle {
   color?: string;
   stroke_width?: string;
   stroke_dasharray?: string;
+  font_weight?: 'normal' | 'bold';
 }
 
 export interface FlowchartEdge {
@@ -48,8 +84,11 @@ export interface FlowchartEdge {
 export interface Subgraph {
   title: string;
   id?: string;
+  direction?: FlowDirection;
   nodes: string[];
   subgraphs: Subgraph[];
+  /** Original edge ordinal at group open and edges authored directly in it. */
+  write_scope?: { start: number; direct: number[] };
 }
 
 export interface FlowchartAst {
@@ -175,6 +214,7 @@ export interface StateAst {
   type: 'state';
   states: StateNode[];
   transitions: StateTransition[];
+  direction?: 'TD' | 'BT' | 'LR' | 'RL';
   notes?: StateNote[];
 }
 
@@ -195,11 +235,13 @@ export interface ErAttribute {
 
 export interface ErEntity {
   name: string;
+  display_label?: string;
   attributes?: ErAttribute[];
 }
 
 export interface ErAst {
   type: 'er';
+  direction?: FlowDirection;
   entities: ErEntity[];
   relationships: ErRelationship[];
 }
@@ -217,10 +259,16 @@ export type GanttTaskState = 'todo' | 'done' | 'active' | 'crit';
 
 export type GanttStart =
   | { kind: 'date'; date: string }
-  | { kind: 'after'; task_id: string };
+  | { kind: 'clock'; millis: number }
+  | { kind: 'after'; task_id: string }
+  | { kind: 'previous' };
 
 export interface GanttAst {
   type: 'gantt';
+  civil_axis_format?: string;
+  unix_axis_format?: string;
+  clock_axis_format?: string;
+  weekend_start?: 'friday' | 'saturday';
   title?: string;
   tasks: GanttTask[];
 }
@@ -231,9 +279,14 @@ export interface GanttTask {
   id: string;
   state?: GanttTaskState;
   milestone?: boolean;
+  vertical_marker?: boolean;
   start: GanttStart;
   duration_days: number;
   end_date?: string;
+  until_task_ids?: string[];
+  unix_start_ms?: number;
+  unix_end_ms?: number;
+  clock_end_ms?: number;
 }
 
 export interface UserJourneyAst {
@@ -261,10 +314,47 @@ export interface TimelineEntry {
   section?: string;
 }
 
+export interface UsecaseAst {
+  type: 'usecase';
+  direction: FlowDirection;
+  nodes: UsecaseNode[];
+  boundaries: UsecaseBoundary[];
+  relationships: UsecaseRelation[];
+}
+
+export interface UsecaseNode {
+  id: string;
+  label: string;
+  kind: 'actor' | 'ellipse' | 'rectangle';
+  boundary: string | null;
+  adornment?: { hollow?: boolean; business?: boolean; stereotype?: string };
+}
+
+export interface UsecaseBoundary { id: string; label: string }
+
+export interface UsecaseRelation {
+  from: string;
+  to: string;
+  kind: 'association' | 'include' | 'extend' | 'generalization';
+  label: string | null;
+  start_marker: EdgeMarker | null;
+  end_marker: EdgeMarker | null;
+  min_length: number;
+}
+
 export interface RequirementAst {
   type: 'requirement';
+  direction?: 'TD' | 'BT' | 'LR' | 'RL';
   requirements: Requirement[];
+  elements?: RequirementElement[];
+  styles?: Record<string, NodeStyle>;
   relationships: RequirementRelationship[];
+}
+
+export interface RequirementElement {
+  name: string;
+  element_type: string | null;
+  doc_ref: string | null;
 }
 
 export interface Requirement {
@@ -284,6 +374,8 @@ export interface RequirementRelationship {
 
 export interface GitGraphAst {
   type: 'gitgraph';
+  orientation?: 'LR' | 'TB' | 'BT';
+  branches?: string[];
   commits: GitCommit[];
 }
 
@@ -293,6 +385,8 @@ export interface GitCommit {
   tag: string | null;
   commit_type: string | null;
   parents: string[];
+  is_merge?: boolean;
+  cherry_pick?: { source: string; mainline?: string };
 }
 
 export interface C4Ast {
@@ -302,6 +396,7 @@ export interface C4Ast {
   elements: C4Element[];
   relationships: C4Relationship[];
   boundaries?: C4Boundary[];
+  layout_rows?: { shapes: number; boundaries: number };
 }
 
 export interface C4Element {
@@ -309,6 +404,9 @@ export interface C4Element {
   id: string;
   label: string;
   description: string | null;
+  technology?: string;
+  tags?: string;
+  style?: { fill?: string; stroke?: string; color?: string };
   container?: string;
 }
 
@@ -345,6 +443,8 @@ export type XySeriesKind = 'bar' | 'line';
 export interface XySeries {
   kind: XySeriesKind;
   values: number[];
+  name?: string;
+  point_labels?: (string | null)[];
 }
 
 export interface XyChartAst {
@@ -384,6 +484,7 @@ export interface QuadrantAst {
   y_axis: [string, string] | null;
   quadrants: [string, string, string, string];
   points: QuadrantPoint[];
+  options?: { chart_width?: number; chart_height?: number; quadrant_text_fills: [string | null, string | null, string | null, string | null] };
 }
 
 export interface ArchitectureService {
@@ -460,6 +561,7 @@ export interface BlockAstRelationship {
   from: string;
   to: string;
   arrow_at_target: boolean;
+  label?: string;
 }
 
 export interface BlockAst {
@@ -496,6 +598,7 @@ export interface PacketAst {
   type: 'packet';
   title: string;
   fields: PacketField[];
+  options?: { bits_per_row: number; descending: boolean; show_bits: boolean; start_byte_color?: string };
 }
 
-export type DiagramAst = FlowchartAst | SequenceAst | ClassAst | StateAst | ErAst | GanttAst | UserJourneyAst | TimelineAst | RequirementAst | GitGraphAst | C4Ast | ZenUmlAst | SankeyAst | QuadrantAst | ArchitectureAst | BlockAst | KanbanAst | PacketAst | XyChartAst;
+export type DiagramAst = FlowchartAst | SequenceAst | ClassAst | StateAst | ErAst | GanttAst | UserJourneyAst | TimelineAst | RequirementAst | UsecaseAst | GitGraphAst | C4Ast | ZenUmlAst | SankeyAst | QuadrantAst | ArchitectureAst | BlockAst | KanbanAst | PacketAst | XyChartAst;

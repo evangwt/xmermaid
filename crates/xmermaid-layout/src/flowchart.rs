@@ -16,8 +16,13 @@ use crate::types::{
 use xmermaid_parser::ast::{EdgeMarker as ParserEdgeMarker,EdgeStyle as ParserEdgeStyle, FlowchartAst, Icon, NodeShape as ParserNodeShape};
 use xmermaid_parser::Label;
 
+mod compound;
+mod group_ranks;
+mod local_directions;
+
 const GEOMETRY_VERSION: u8 = 2;
 const DEFAULT_NODE_FONT_SIZE: f64 = 14.0;
+const CARD_CORNER_CUT: f64 = 12.0;
 const NODE_LABEL_HORIZONTAL_PADDING: f64 = 28.0;
 const NODE_LABEL_VERTICAL_PADDING: f64 = 20.0;
 const DEFAULT_EDGE_LABEL_FONT_SIZE: f64 = 12.0;
@@ -44,6 +49,7 @@ const SUBGRAPH_ICON_SIZE: f64 = 16.0;
 /// Distance between a group box's border and its outermost member, at the
 /// sides. The title strip above and the caption band below add to it.
 pub(crate) const CONTAINER_PADDING: f64 = 18.0;
+const CONTAINER_TITLE_STRIP: f64 = 32.0;
 
 /// Map parser NodeShape to layout NodeShape.
 /// Some shapes are simplified for layout purposes.
@@ -58,10 +64,48 @@ pub(crate) fn map_shape(parser_shape: &ParserNodeShape) -> NodeShape {
         ParserNodeShape::Stadium => NodeShape::Stadium,
         ParserNodeShape::Subroutine => NodeShape::Subroutine,
         ParserNodeShape::Parallelogram => NodeShape::Parallelogram,
+        ParserNodeShape::ParallelogramLeft => NodeShape::ParallelogramLeft,
         ParserNodeShape::Trapezoid => NodeShape::Trapezoid,
+        ParserNodeShape::TrapezoidTop => NodeShape::TrapezoidTop,
         ParserNodeShape::Asymmetric => NodeShape::Asymmetric,
+        ParserNodeShape::LeftNotchedRectangle => NodeShape::LeftNotchedRectangle,
+        ParserNodeShape::DataStore => NodeShape::DataStore,
+        ParserNodeShape::TextBlock => NodeShape::TextBlock,
+        ParserNodeShape::Card => NodeShape::Card,
+        ParserNodeShape::LinedProcess => NodeShape::LinedProcess,
+        ParserNodeShape::DividedProcess => NodeShape::DividedProcess,
+        ParserNodeShape::WindowPane => NodeShape::WindowPane,
+        ParserNodeShape::TaggedProcess => NodeShape::TaggedProcess,
+        ParserNodeShape::Document => NodeShape::Document,
+        ParserNodeShape::LinedDocument => NodeShape::LinedDocument,
+        ParserNodeShape::StackedDocument => NodeShape::StackedDocument,
+        ParserNodeShape::TaggedDocument => NodeShape::TaggedDocument,
+        ParserNodeShape::FlippedTriangle => NodeShape::FlippedTriangle,
+        ParserNodeShape::SlopedRectangle => NodeShape::SlopedRectangle,
+        ParserNodeShape::StackedProcess => NodeShape::StackedProcess,
+        ParserNodeShape::PaperTape => NodeShape::PaperTape,
+        ParserNodeShape::SmallStart => NodeShape::SmallStart,
+        ParserNodeShape::FramedStop => NodeShape::FramedStop,
+        ParserNodeShape::FilledJunction => NodeShape::FilledJunction,
+        ParserNodeShape::CrossedSummary => NodeShape::CrossedSummary,
+        ParserNodeShape::FlowForkJoin => NodeShape::FlowForkJoin,
+        ParserNodeShape::DelayCap => NodeShape::DelayCap,
+        ParserNodeShape::DirectStorage => NodeShape::DirectStorage,
+        ParserNodeShape::LinedDisk => NodeShape::LinedDisk,
+        ParserNodeShape::CurvedDisplay => NodeShape::CurvedDisplay,
+        ParserNodeShape::CollateHourglass => NodeShape::CollateHourglass,
+        ParserNodeShape::BraceLeft => NodeShape::BraceLeft,
+        ParserNodeShape::BraceRight => NodeShape::BraceRight,
+        ParserNodeShape::BracePair => NodeShape::BracePair,
+        ParserNodeShape::LightningBolt => NodeShape::LightningBolt,
+        ParserNodeShape::ExtractTriangle => NodeShape::ExtractTriangle,
+        ParserNodeShape::LoopLimit => NodeShape::LoopLimit,
+        ParserNodeShape::StoredData => NodeShape::StoredData,
         ParserNodeShape::Cylinder => NodeShape::Cylinder,
+        ParserNodeShape::HorizontalCylinder => NodeShape::HorizontalCylinder,
         ParserNodeShape::Bar => NodeShape::Bar,
+        ParserNodeShape::UsecaseActor => NodeShape::UsecaseActor,
+        ParserNodeShape::UsecaseEllipse => NodeShape::UsecaseEllipse,
     }
 }
 
@@ -77,6 +121,9 @@ fn map_edge_marker(marker: &ParserEdgeMarker) -> String {
         ParserEdgeMarker::CrowOne => "crow_one".to_string(),
         ParserEdgeMarker::CrowMany => "crow_many".to_string(),
         ParserEdgeMarker::CrowOneOrMore => "crow_one_or_more".to_string(),
+        ParserEdgeMarker::RequirementContains => "requirement_contains".to_string(),
+        ParserEdgeMarker::RequirementArrow => "requirement_arrow".to_string(),
+        ParserEdgeMarker::UsecaseOpen => "usecase_open".to_string(),
     }
 }
 
@@ -223,6 +270,105 @@ fn stadium_boundary_point(center: Point, toward: Point, bounds: Bounds) -> Point
     }
 }
 
+// The SVG paper shape uses the same cubic and offset as this edge port.
+const PAPER_WAVE_INSET: f64 = 8.0;
+const PAPER_WAVE_RISE: f64 = 10.0;
+const PAPER_PAGE_OFFSET: f64 = 7.0;
+
+fn paper_boundary_point(center: Point, toward: Point, bounds: Bounds, stacked: bool) -> Point {
+    let outer = rectangle_boundary_point(center, toward, bounds);
+    let pages = if stacked { 3 } else { 1 };
+    let contains = |point: Point| (0..pages).any(|i| {
+        let spread = f64::from(pages - 1) * PAPER_PAGE_OFFSET;
+        let x = bounds.x + f64::from(i) * PAPER_PAGE_OFFSET;
+        let y = bounds.y + f64::from(pages - 1 - i) * PAPER_PAGE_OFFSET;
+        let w = bounds.width - spread;
+        let u = (point.x - x) / w;
+        let bottom = y + bounds.height - spread - PAPER_WAVE_INSET
+            + 3.0 * PAPER_WAVE_RISE * u * (1.0 - u) * (1.0 - 2.0 * u);
+        point.x >= x - 1e-7 && point.x <= x + w + 1e-7 && point.y >= y - 1e-7 && point.y <= bottom
+    });
+    if contains(outer) {
+        return outer;
+    }
+    let at = |t| Point {
+        x: center.x + (outer.x - center.x) * t,
+        y: center.y + (outer.y - center.y) * t,
+    };
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..30 {
+        let t = (lo + hi) / 2.0;
+        if contains(at(t)) { lo = t; } else { hi = t; }
+    }
+    at((lo + hi) / 2.0)
+}
+
+// Match the two cubic boundaries of the paper tape SVG. Its control
+// point X coordinates divide the width into thirds, so t is linear in X.
+fn tape_boundary(center: Point, toward: Point, bounds: Bounds) -> Point {
+    let outer = rectangle_boundary_point(center, toward, bounds);
+    let inside = |p: Point| {
+        let u = (p.x - bounds.x) / bounds.width;
+        let wave = 30.0 * u * (1.0 - u) * (1.0 - 2.0 * u);
+        p.x >= bounds.left() - 1e-7 && p.x <= bounds.right() + 1e-7
+            && p.y >= bounds.top() + 7.0 + wave && p.y <= bounds.bottom() - 7.0 + wave
+    };
+    if inside(outer) { return outer; }
+    let at = |t| Point { x: center.x + t * (outer.x - center.x), y: center.y + t * (outer.y - center.y) };
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..30 {
+        let t = (lo + hi) / 2.0;
+        if inside(at(t)) { lo = t; } else { hi = t; }
+    }
+    at((lo + hi) / 2.0)
+}
+
+fn device_cap_radius(side: f64) -> f64 {
+    (side / 2.0) / (2.5 + side / 50.0)
+}
+
+// Clip the same half-ellipses the SVG paints, including the display's tip.
+fn device_boundary(center: Point, toward: Point, bounds: Bounds, shape: NodeShape) -> Point {
+    let outer = rectangle_boundary_point(center, toward, bounds);
+    let contains = |p: Point| {
+        let (w,h)=(bounds.width,bounds.height);
+        let (dx,dy)=(p.x-bounds.x-w/2.0,p.y-bounds.y-h/2.0);
+        let eps=1e-7;
+        if dx.abs()>w/2.0+eps || dy.abs()>h/2.0+eps { return false; }
+        match shape {
+            NodeShape::DirectStorage => {
+                let r=device_cap_radius(h);
+                let cap=(dx.abs()-(w/2.0-r)).max(0.0);
+                (cap/r).powi(2)+(dy/(h/2.0)).powi(2)<=1.0+eps
+            }
+            NodeShape::LinedDisk => {
+                let r=device_cap_radius(w);
+                let cap=(dy.abs()-(h/2.0-r)).max(0.0);
+                (cap/r).powi(2)+(dx/(w/2.0)).powi(2)<=1.0+eps
+            }
+            NodeShape::StoredData => {
+                let v = (dy / (h / 2.0)).clamp(-1.0, 1.0);
+                let inset = device_cap_radius(h) * (1.0 - v * v).sqrt();
+                dx.abs() <= w / 2.0 - inset + eps
+            }
+            _ => {
+                if shape==NodeShape::CurvedDisplay && p.x<bounds.x+dy.abs()/2.0-eps { return false; }
+                let r=h/2.0;
+                let cap=(p.x-(bounds.right()-r)).max(0.0);
+                cap*cap+dy*dy<=r*r+eps
+            }
+        }
+    };
+    if contains(outer) { return outer; }
+    let at=|t| Point{x:center.x+t*(outer.x-center.x),y:center.y+t*(outer.y-center.y)};
+    let (mut lo,mut hi)=(0.0,1.0);
+    for _ in 0..30 {
+        let t=(lo+hi)/2.0;
+        if contains(at(t)) { lo=t; } else { hi=t; }
+    }
+    at((lo+hi)/2.0)
+}
+
 fn boundary_point(center: Point, toward: Point, bounds: Bounds, shape: NodeShape) -> Point {
     let cx = center.x;
     let cy = center.y;
@@ -232,7 +378,8 @@ fn boundary_point(center: Point, toward: Point, bounds: Bounds, shape: NodeShape
     let height = bounds.height;
 
     match shape {
-        NodeShape::Circle | NodeShape::DoubleCircle => circle_boundary_point(center, toward, width.min(height) / 2.0),
+        NodeShape::Circle | NodeShape::DoubleCircle | NodeShape::SmallStart | NodeShape::FramedStop
+        | NodeShape::FilledJunction | NodeShape::CrossedSummary => circle_boundary_point(center, toward, width.min(height) / 2.0),
         NodeShape::Diamond => polygon_boundary_point(
             center,
             toward,
@@ -284,10 +431,94 @@ fn boundary_point(center: Point, toward: Point, bounds: Bounds, shape: NodeShape
                 ],
             )
         }
+        NodeShape::ParallelogramLeft | NodeShape::TrapezoidTop => {
+            let inset = width * 0.15;
+            let top_right = if shape == NodeShape::ParallelogramLeft { x + width - inset } else { x + width };
+            let bottom_right = if shape == NodeShape::ParallelogramLeft { x + width } else { x + width - inset };
+            polygon_boundary_point(center, toward, &[
+                Point { x, y },
+                Point { x: top_right, y },
+                Point { x: bottom_right, y: y + height },
+                Point { x: x + inset, y: y + height },
+            ])
+        }
+        NodeShape::Card => polygon_boundary_point(center, toward, &[
+            Point { x: x + CARD_CORNER_CUT, y },
+            Point { x: x + width, y },
+            Point { x: x + width, y: y + height },
+            Point { x, y: y + height },
+            Point { x, y: y + CARD_CORNER_CUT },
+        ]),
+        NodeShape::LeftNotchedRectangle => {
+            let inset = (height * 0.25).min(width * 0.25);
+            polygon_boundary_point(center, toward, &[
+                Point { x, y },
+                Point { x: x + width, y },
+                Point { x: x + width, y: y + height },
+                Point { x, y: y + height },
+                Point { x: x + inset, y: cy },
+            ])
+        }
+        NodeShape::Document | NodeShape::LinedDocument | NodeShape::StackedDocument | NodeShape::TaggedDocument => {
+            paper_boundary_point(center, toward, bounds, shape == NodeShape::StackedDocument)
+        }
+        NodeShape::FlippedTriangle => polygon_boundary_point(center, toward, &[
+            Point {x,y}, Point {x:x+width,y}, Point {x:cx,y:y+height},
+        ]),
+        NodeShape::LightningBolt => {
+            // First contact from the approaching edge, not the inner zigzag.
+            let vertices = [(1., 0.), (0., 0.57), (0.6, 0.57), (0., 1.), (1., 0.43), (0.4, 0.43)]
+                .map(|(u, v)| Point { x: x + u * width, y: y + v * height });
+            polygon_boundary_point(center, toward, &vertices)
+        }
+        NodeShape::CollateHourglass => polygon_boundary_point(center, toward, &[
+            Point { x, y }, Point { x: x + width, y },
+            Point { x, y: y + height }, Point { x: x + width, y: y + height },
+        ]),
+        NodeShape::ExtractTriangle => polygon_boundary_point(center, toward, &[
+            Point { x: cx, y }, Point { x: x + width, y: y + height },
+            Point { x, y: y + height },
+        ]),
+        NodeShape::LoopLimit => {
+            let shoulder = y + height * 0.2;
+            let inset = width * 0.1;
+            polygon_boundary_point(center, toward, &[
+                Point { x: x + inset, y }, Point { x: x + width - inset, y },
+                Point { x: x + width, y: shoulder }, Point { x: x + width, y: y + height },
+                Point { x, y: y + height }, Point { x, y: shoulder },
+            ])
+        },
+        NodeShape::SlopedRectangle => polygon_boundary_point(center, toward, &[
+            Point {x,y:y+height*0.2}, Point {x:x+width,y}, Point {x:x+width,y:y+height}, Point {x,y:y+height},
+        ]),
+        NodeShape::StackedProcess => {
+            let (right,bottom,s)=(x+width,y+height,PAPER_PAGE_OFFSET);
+            polygon_boundary_point(center, toward, &[
+                Point{x:x+2.0*s,y}, Point{x:right,y}, Point{x:right,y:bottom-2.0*s},
+                Point{x:right-s,y:bottom-2.0*s}, Point{x:right-s,y:bottom-s}, Point{x:right-2.0*s,y:bottom-s},
+                Point{x:right-2.0*s,y:bottom}, Point{x,y:bottom}, Point{x,y:y+2.0*s},
+                Point{x:x+s,y:y+2.0*s}, Point{x:x+s,y:y+s}, Point{x:x+2.0*s,y:y+s},
+            ])
+        }
+        NodeShape::PaperTape => tape_boundary(center, toward, bounds),
+        NodeShape::DelayCap | NodeShape::DirectStorage | NodeShape::LinedDisk | NodeShape::CurvedDisplay | NodeShape::StoredData => {
+            device_boundary(center, toward, bounds, shape)
+        }
         NodeShape::Stadium => stadium_boundary_point(center, toward, bounds),
         NodeShape::Cylinder => cylinder_boundary_point(center, toward, bounds),
-        NodeShape::Asymmetric | NodeShape::Subroutine | NodeShape::Bar => rectangle_boundary_point(center, toward, bounds),
-        NodeShape::Rectangle | NodeShape::RoundedRect => rectangle_boundary_point(center, toward, bounds),
+        NodeShape::HorizontalCylinder => horizontal_cylinder_boundary_point(center, toward, bounds),
+        NodeShape::Asymmetric | NodeShape::Subroutine | NodeShape::Bar | NodeShape::FlowForkJoin => rectangle_boundary_point(center, toward, bounds),
+        NodeShape::UsecaseEllipse => {
+            let dx = toward.x - cx;
+            let dy = toward.y - cy;
+            let ray_length = (dx / (width / 2.0)).hypot(dy / (height / 2.0));
+            if ray_length > 0.0 { Point { x: cx + dx / ray_length, y: cy + dy / ray_length } }
+            else { center }
+        }
+        NodeShape::Rectangle | NodeShape::RoundedRect | NodeShape::UsecaseActor | NodeShape::DataStore
+        | NodeShape::TextBlock | NodeShape::LinedProcess | NodeShape::DividedProcess | NodeShape::WindowPane
+        | NodeShape::TaggedProcess
+        | NodeShape::BraceLeft | NodeShape::BraceRight | NodeShape::BracePair => rectangle_boundary_point(center, toward, bounds),
     }
 }
 
@@ -309,11 +540,33 @@ fn cylinder_boundary_point(center: Point, toward: Point, bounds: Bounds) -> Poin
     rectangle_boundary_point(center, toward, bounds)
 }
 
+/// Match the TypeScript queue path: straight top/bottom, elliptical ends.
+fn horizontal_cylinder_boundary_point(center: Point, toward: Point, bounds: Bounds) -> Point {
+    let outer = rectangle_boundary_point(center, toward, bounds);
+    let cap = bounds.width * 0.09;
+    if cap <= 0.0 || bounds.height <= 0.0 { return outer; }
+    let spine = bounds.width / 2.0 - cap;
+    let dx = outer.x - center.x;
+    let dy = outer.y - center.y;
+    let inside = |t: f64| {
+        let x = (dx.abs() * t - spine).max(0.0) / cap;
+        let y = dy * t / (bounds.height / 2.0);
+        x * x + y * y <= 1.0
+    };
+    if inside(1.0) { return outer; }
+    let (mut near, mut far) = (0.0, 1.0);
+    for _ in 0..24 {
+        let test = (near + far) / 2.0;
+        if inside(test) { near = test; } else { far = test; }
+    }
+    Point { x: center.x + dx * near, y: center.y + dy * near }
+}
+
 fn effective_label(node: &xmermaid_parser::ast::Node) -> Label {
     node.label.clone().unwrap_or_else(|| Label::sanitize(&node.id))
 }
 
-fn wrap_label(label: &str) -> Vec<String> {
+pub(crate) fn wrap_label(label: &str) -> Vec<String> {
     if label.is_empty() {
         return vec![String::new()];
     }
@@ -321,18 +574,46 @@ fn wrap_label(label: &str) -> Vec<String> {
     let normalized = label.replace("\r\n", "\n").replace('\r', "\n");
     let mut lines = Vec::new();
     for explicit_line in normalized.split('\n') {
-        let mut chars = explicit_line.chars();
-        let mut emitted = false;
-        loop {
-            let line: String = chars.by_ref().take(MAX_LABEL_CHARS_PER_LINE).collect();
-            if line.is_empty() {
-                if !emitted {
-                    lines.push(String::new());
-                }
+        let chars: Vec<char> = explicit_line.chars().collect();
+        if chars.is_empty() {
+            lines.push(String::new());
+            continue;
+        }
+        let mut start = 0;
+        while start < chars.len() {
+            let remaining = chars.len() - start;
+            if remaining <= MAX_LABEL_CHARS_PER_LINE {
+                let tail: String = chars[start..].iter().collect();
+                lines.push(tail.trim_end().to_string());
                 break;
             }
-            emitted = true;
-            lines.push(line);
+            let hard_end = start + MAX_LABEL_CHARS_PER_LINE;
+            let min_break = start + (MAX_LABEL_CHARS_PER_LINE / 2);
+            let mut split_at = None;
+            // Prefer breaking on whitespace or separator characters in the second half so words stay intact.
+            for idx in (min_break..=hard_end).rev() {
+                let ch = chars[idx - 1];
+                if ch.is_whitespace() {
+                    split_at = Some(idx);
+                    break;
+                }
+            }
+            if split_at.is_none() {
+                for idx in (min_break..=hard_end).rev() {
+                    let ch = chars[idx - 1];
+                    if matches!(ch, '-' | '/' | '·' | ',' | ';' | ':' | '、' | '，' | '。') {
+                        split_at = Some(idx);
+                        break;
+                    }
+                }
+            }
+            let end = split_at.unwrap_or(hard_end);
+            let segment: String = chars[start..end].iter().collect();
+            lines.push(segment.trim_end().to_string());
+            start = end;
+            while start < chars.len() && chars[start].is_whitespace() {
+                start += 1;
+            }
         }
     }
 
@@ -435,6 +716,65 @@ fn visible_glyph_width(line: &str) -> f64 {
     width
 }
 
+fn monospace_safe_glyph_width(line: &str) -> f64 {
+    let mut mono_width = 0.0;
+    let mut joins_previous = false;
+    let mut pending_regional_indicator = false;
+    let characters: Vec<char> = line.chars().collect();
+    let mut index = 0;
+
+    while index < characters.len() {
+        if characters[index..].starts_with(&['f', 'a', ':', 'f', 'a', '-']) {
+            let mut end = index + 6;
+            while end < characters.len()
+                && (characters[end].is_ascii_alphanumeric() || characters[end] == '-')
+            {
+                end += 1;
+            }
+            if end > index + 6 {
+                mono_width += 1.1;
+                pending_regional_indicator = false;
+                index = end;
+                continue;
+            }
+        }
+
+        let character = characters[index];
+        let codepoint = character as u32;
+        if is_combining_mark(character) || matches!(codepoint, 0xFE00..=0xFE0F | 0x1F3FB..=0x1F3FF) {
+            index += 1;
+            continue;
+        }
+        if character == '\u{200D}' {
+            joins_previous = true;
+            index += 1;
+            continue;
+        }
+
+        let is_regional_indicator = matches!(codepoint, 0x1F1E6..=0x1F1FF);
+        if joins_previous || (is_regional_indicator && pending_regional_indicator) {
+            joins_previous = false;
+            pending_regional_indicator = false;
+            index += 1;
+            continue;
+        }
+
+        mono_width += if is_emoji(character) {
+            1.1
+        } else if is_cjk(character) {
+            0.86
+        } else if character.is_ascii() {
+            0.56
+        } else {
+            glyph_width(character)
+        };
+        pending_regional_indicator = is_regional_indicator;
+        index += 1;
+    }
+
+    visible_glyph_width(line).max(mono_width)
+}
+
 pub(crate) fn label_size(
     lines: &[String],
     font_size: f64,
@@ -444,7 +784,7 @@ pub(crate) fn label_size(
 ) -> (f64, f64) {
     let max_line_width = lines
         .iter()
-        .map(|line| visible_glyph_width(line))
+        .map(|line| monospace_safe_glyph_width(line))
         .fold(0.0_f64, f64::max);
     let content_height = if lines.is_empty() {
         0.0
@@ -517,6 +857,18 @@ fn node_content_size(label_lines: &[String], icon: Option<&Icon>) -> (f64, f64) 
 }
 
 fn node_size(label_lines: &[String], shape: NodeShape, icon: Option<&Icon>, config: &LayoutConfig) -> (f64, f64) {
+    match shape {
+        NodeShape::SmallStart | NodeShape::FramedStop | NodeShape::FilledJunction => return (14.0, 14.0),
+        NodeShape::CrossedSummary => return (60.0, 60.0),
+        NodeShape::CollateHourglass => return (30.0, 30.0),
+        // The descriptive text belongs to the accessible title, not the glyph.
+        NodeShape::LightningBolt => return (36.0, 70.0),
+        NodeShape::FlowForkJoin => {
+            return if matches!(config.direction, FlowDirection::LR | FlowDirection::RL) { (10.0, 70.0) }
+            else { (70.0, 10.0) };
+        }
+        _ => (),
+    }
     // SVG text is measured by the browser, while layout runs in Rust/WASM. A full-em
     // width per Unicode scalar is intentionally conservative so layout owns the
     // viewport contract without relying on browser-only font measurement.
@@ -530,10 +882,68 @@ fn node_size(label_lines: &[String], shape: NodeShape, icon: Option<&Icon>, conf
         height /= 1.0 - CYLINDER_LID_RATIO;
     }
 
+    if shape == NodeShape::HorizontalCylinder { width /= 0.80; }
+    if shape == NodeShape::LeftNotchedRectangle { width += (height * 0.25).min(width * 0.25); }
+    if shape == NodeShape::Card { width += CARD_CORNER_CUT; }
+    if shape == NodeShape::TextBlock { width = content_width; }
+    // Reserve the decoration's space in addition to the caption's padding.
+    match shape {
+        NodeShape::LinedProcess => width += 16.0,
+        NodeShape::DividedProcess => height *= 1.2,
+        NodeShape::WindowPane => { width += 10.0; height += 10.0; }
+        NodeShape::TaggedProcess => width += height * 0.2,
+        NodeShape::FlippedTriangle => { width *= 1.85; height *= 2.0; }
+        NodeShape::SlopedRectangle => height *= 1.16,
+        NodeShape::StackedProcess => { width += 2.0 * PAPER_PAGE_OFFSET; height += 2.0 * PAPER_PAGE_OFFSET; }
+        NodeShape::PaperTape => height += 20.0,
+        NodeShape::BraceLeft | NodeShape::BraceRight => width += 18.0,
+        NodeShape::BracePair => width += 36.0,
+        NodeShape::ExtractTriangle => {
+            let extent = ((content_width + content_height * 0.5) / 0.75).max(content_height * 2.0).max(64.0);
+            return (extent, extent);
+        }
+        NodeShape::LoopLimit => width *= 1.20,
+        NodeShape::StoredData => width += 2.0 * device_cap_radius(height),
+        NodeShape::DelayCap => width += height * 0.5,
+        NodeShape::CurvedDisplay => width += height * 0.58,
+        NodeShape::DirectStorage => width += 3.0 * device_cap_radius(height),
+        NodeShape::LinedDisk => height += 3.0 * device_cap_radius(width) + 18.0,
+        NodeShape::Document | NodeShape::LinedDocument | NodeShape::StackedDocument | NodeShape::TaggedDocument => {
+            height += PAPER_WAVE_INSET + PAPER_WAVE_RISE * 0.3;
+            match shape {
+                NodeShape::LinedDocument => width += 10.0,
+                NodeShape::TaggedDocument => width += 14.0,
+                NodeShape::StackedDocument => {
+                    width += 2.0 * PAPER_PAGE_OFFSET;
+                    height += 2.0 * PAPER_PAGE_OFFSET;
+                }
+                _ => (),
+            }
+        }
+        _ => (),
+    }
+    if shape == NodeShape::UsecaseActor { height = (content_height + 44.0).max(78.0); }
+    if shape == NodeShape::UsecaseEllipse { width *= 1.20; height *= 1.12; }
+
     if matches!(shape, NodeShape::Circle | NodeShape::DoubleCircle) {
+        let uncaptioned = label_lines.iter().all(|line| line.is_empty()) && icon.is_none();
+        if uncaptioned {
+            let diameter = if shape == NodeShape::DoubleCircle { 20.0 } else { 16.0 };
+            return (diameter, diameter);
+        }
         let diameter = width.max(height);
         width = diameter;
         height = diameter;
+    }
+    if shape == NodeShape::Bar {
+        let uncaptioned = label_lines.iter().all(|line| line.is_empty()) && icon.is_none();
+        if uncaptioned {
+            return if matches!(config.direction, FlowDirection::LR | FlowDirection::RL) {
+                (10.0, 70.0)
+            } else {
+                (70.0, 10.0)
+            };
+        }
     }
 
     (width, height)
@@ -572,7 +982,7 @@ fn shifted_icon(icon: &LayoutIcon, x_shift: f64, y_shift: f64) -> LayoutIcon {
     }
 }
 
-fn compute_edge_geometry(
+pub(crate) fn compute_edge_geometry(
     waypoints: &[Point],
     from_node: Option<&LayoutNode>,
     to_node: Option<&LayoutNode>,
@@ -632,23 +1042,37 @@ fn translate_layout(nodes: &mut [LayoutNode], edges: &mut [LayoutEdge], x_shift:
 /// Takes a `FlowchartAst` directly (not a `DiagramAst`) and a `LayoutConfig`,
 /// and returns a `LayoutResult` with positioned nodes and edges.
 pub fn layout(fc: &FlowchartAst, config: &LayoutConfig) -> LayoutResult {
-    layout_mode(fc, config, false)
+    layout_mode(fc, config, false, false, false)
+}
+
+pub(crate) fn layout_compound(fc: &FlowchartAst, config: &LayoutConfig) -> LayoutResult {
+    layout_mode(fc, config, false, true, false)
+}
+
+pub(crate) fn layout_compound_state(fc: &FlowchartAst, config: &LayoutConfig) -> LayoutResult {
+    layout_mode(fc, config, false, true, true)
 }
 
 /// Treeview and mindmap are ordered rooted forests. Reordering a parent's
 /// children by graph barycenter interleaves unrelated subtrees.
 pub(crate) fn layout_tree(fc: &FlowchartAst, config: &LayoutConfig) -> LayoutResult {
-    layout_mode(fc, config, true)
+    layout_mode(fc, config, true, false, false)
 }
 
-fn layout_mode(fc: &FlowchartAst, config: &LayoutConfig, ordered_tree: bool) -> LayoutResult {
+fn layout_mode(
+    fc: &FlowchartAst,
+    config: &LayoutConfig,
+    ordered_tree: bool,
+    compound: bool,
+    skip_cyclic_group_ranks: bool,
+) -> LayoutResult {
     let h_spacing = config.h_spacing;
     let v_spacing = config.v_spacing;
     let padding = config.padding;
     let is_horizontal = matches!(config.direction, FlowDirection::LR | FlowDirection::RL);
 
     if fc.nodes.is_empty() {
-        return LayoutResult { pie_show_data: false, pie_title: None,
+        return LayoutResult { gantt_timeline: None, pie_show_data: false, pie_title: None,
             subgraph_boxes: Vec::new(),
             nodes: vec![],
             edges: vec![],
@@ -657,7 +1081,7 @@ fn layout_mode(fc: &FlowchartAst, config: &LayoutConfig, ordered_tree: bool) -> 
             sankey: None,
             quadrant_chart: None,
             block_diagram: None,
-            kanban_board: None, treemap: None, radar: None, packet: None, venn: None, swimlanes: None, sequence: None, ishikawa: None, wardley: None, cynefin: None,
+            kanban_board: None, treemap: None, radar: None, packet: None, venn: None, swimlanes: None, sequence: None, ishikawa: None, wardley: None, git_graph: None, directory_tree: None, railroad: None, cynefin: None,
             dimensions: Dimensions {
                 width: padding * 2.0,
                 height: padding * 2.0,
@@ -749,6 +1173,12 @@ fn layout_mode(fc: &FlowchartAst, config: &LayoutConfig, ordered_tree: bool) -> 
         .map(|(from, to, _)| (*from, *to))
         .collect();
 
+    let mut group_ranks = if compound && is_horizontal {
+        group_ranks::GroupRanks::build(fc, &node_index, &adj, skip_cyclic_group_ranks)
+    } else {
+        group_ranks::GroupRanks::default()
+    };
+
     // ── Longest-path layering (excluding back-edges) ─────────────────
     // Build reverse adjacency excluding back-edges
     let mut rev_adj: Vec<Vec<usize>> = vec![Vec::new(); node_count];
@@ -767,6 +1197,9 @@ fn layout_mode(fc: &FlowchartAst, config: &LayoutConfig, ordered_tree: bool) -> 
         }
     }
 
+    for &(from, to) in &group_ranks.pairs {
+        rev_adj[to].push(from);
+    }
     // Deduplicate reverse adjacency
     for list in &mut rev_adj {
         list.sort();
@@ -832,6 +1265,9 @@ fn layout_mode(fc: &FlowchartAst, config: &LayoutConfig, ordered_tree: bool) -> 
             clean_adj[from].push(to);
         }
     }
+    for &(from, to) in &group_ranks.pairs {
+        clean_adj[from].push(to);
+    }
     for list in &mut clean_adj {
         list.sort();
         list.dedup();
@@ -851,6 +1287,9 @@ fn layout_mode(fc: &FlowchartAst, config: &LayoutConfig, ordered_tree: bool) -> 
             }
             clean_rev_adj[to].push(from);
         }
+    }
+    for &(from, to) in &group_ranks.pairs {
+        clean_rev_adj[to].push(from);
     }
     for list in &mut clean_rev_adj {
         list.sort();
@@ -977,6 +1416,7 @@ fn layout_mode(fc: &FlowchartAst, config: &LayoutConfig, ordered_tree: bool) -> 
         .collect();
     let max_cross_size = cross_sizes.iter().copied().fold(0.0_f64, f64::max);
 
+    let h_gaps = group_ranks.horizontal_gaps(&layers, &rank_sizes, h_spacing);
     let mut rank_cursor = padding;
     for (layer_idx, group) in layer_groups.iter().enumerate() {
         let rank_center = rank_cursor + rank_sizes[layer_idx] / 2.0;
@@ -999,7 +1439,7 @@ fn layout_mode(fc: &FlowchartAst, config: &LayoutConfig, ordered_tree: bool) -> 
             }
         }
 
-        rank_cursor += rank_sizes[layer_idx] + if is_horizontal { h_spacing } else { v_spacing };
+        rank_cursor += rank_sizes[layer_idx] + if is_horizontal { h_gaps[layer_idx] } else { v_spacing };
     }
 
     // Reserve disjoint vertical bands for sibling subtrees. Both passes
@@ -1050,6 +1490,17 @@ fn layout_mode(fc: &FlowchartAst, config: &LayoutConfig, ordered_tree: bool) -> 
         }
     }
 
+    let local_directions = if compound {
+        local_directions::LocalDirections::place(fc, config, &node_index, &node_sizes, &mut centers, &back_edge_set)
+    } else {
+        local_directions::LocalDirections::default()
+    };
+
+    if compound {
+        group_ranks.edge_ids.extend(local_directions.frame_edges.iter().copied());
+        compound::separate_compound_members(&fc.subgraphs, &node_index, &mut centers, &node_sizes, is_horizontal);
+    }
+
     // ── Normalize: ensure no node extends beyond left/top boundary ───
     let min_x = centers
         .iter()
@@ -1088,6 +1539,7 @@ fn layout_mode(fc: &FlowchartAst, config: &LayoutConfig, ordered_tree: bool) -> 
             label: node_labels[i].clone(),
             label_lines: node_label_lines[i].clone(),
             style: node.style.clone(),
+            usecase: None,
             icon: node.icon.as_ref().map(|icon| layout_icon(
                 icon,
                 Bounds::from_center(centers[i], node_sizes[i].0, node_sizes[i].1),
@@ -1123,7 +1575,8 @@ fn layout_mode(fc: &FlowchartAst, config: &LayoutConfig, ordered_tree: bool) -> 
     let edges: Vec<LayoutEdge> = fc
         .edges
         .iter()
-        .map(|edge| {
+        .enumerate()
+        .map(|(index, edge)| {
             let from_idx_opt = node_index.get(edge.from.as_str()).copied();
             let to_idx_opt = node_index.get(edge.to.as_str()).copied();
             let from_center = from_idx_opt.map(|idx| centers[idx]);
@@ -1133,7 +1586,9 @@ fn layout_mode(fc: &FlowchartAst, config: &LayoutConfig, ordered_tree: bool) -> 
                 (Some(from), Some(to), Some(from_idx), Some(to_idx)) => {
                     let is_back = back_edge_set.contains(&(from_idx, to_idx));
 
-                    if is_back {
+                    if let Some(local) = local_directions.route(index, from) {
+                        local
+                    } else if is_back {
                         // Back-edge: route around the side of the diagram
                         if is_horizontal {
                             // LR/RL: route above the diagram, then approach the target
@@ -1223,7 +1678,7 @@ fn layout_mode(fc: &FlowchartAst, config: &LayoutConfig, ordered_tree: bool) -> 
                 label_lines,
                 label_position,
                 style,
-                stroke_color: None,
+                c4_label_color: None, c4_label_offset: None, c4_slide_label: false, stroke_color: None,
                 stroke_width: None,
                 stroke_dasharray: None,
                 start_marker: edge.start_marker.as_ref().map(map_edge_marker),
@@ -1312,6 +1767,13 @@ fn layout_mode(fc: &FlowchartAst, config: &LayoutConfig, ordered_tree: bool) -> 
     // Compute container boxes bottom-up from member bounds, fit the canvas,
     // and resolve edges whose endpoints are container ids.
     let mut subgraph_boxes = layout_subgraph_boxes(&fc.subgraphs, &final_nodes);
+    for b in &mut subgraph_boxes {
+        if local_directions.applied.contains(&b.id) {
+            b.unapplied_direction = None;
+        } else if local_directions.member_inherited.contains(&b.id) {
+            b.member_direction_inherited = b.unapplied_direction.take();
+        }
+    }
     let container_shift_x = subgraph_boxes.iter().map(|box_item| box_item.bounds.x).fold(f64::MAX, f64::min);
     let container_shift_y = subgraph_boxes.iter().map(|box_item| box_item.bounds.y).fold(f64::MAX, f64::min);
     if container_shift_x.is_finite() && (container_shift_x < padding || container_shift_y < padding) {
@@ -1337,7 +1799,7 @@ fn layout_mode(fc: &FlowchartAst, config: &LayoutConfig, ordered_tree: bool) -> 
         final_height = final_height.max(box_item.bounds.y + box_item.bounds.height + padding);
     }
 
-    finalize_flowchart_result(subgraph_boxes, final_nodes, final_edges, final_width, final_height, fc)
+    finalize_flowchart_result(subgraph_boxes, final_nodes, final_edges, final_width, final_height, fc, &group_ranks.edge_ids)
 }
 
 /// Apply `linkStyle` overrides, synthesize hidden container endpoint nodes for
@@ -1349,6 +1811,7 @@ fn finalize_flowchart_result(
     mut final_width: f64,
     mut final_height: f64,
     fc: &FlowchartAst,
+    ranked_group_edges: &std::collections::HashSet<usize>,
 ) -> LayoutResult {
     // Hidden nodes for edges whose endpoints are container ids.
     let node_ids: std::collections::HashSet<&str> = final_nodes.iter().map(|node| node.id.as_str()).collect();
@@ -1372,7 +1835,7 @@ fn finalize_flowchart_result(
                         label_lines: vec![],
                         style: None,
                         hidden: true,
-                        icon: None,
+                        icon: None, usecase: None,
                     });
                 }
             }
@@ -1384,7 +1847,7 @@ fn finalize_flowchart_result(
         // regular router ran before the containers existed as nodes.
         let lookup: std::collections::HashMap<&str, &LayoutNode> =
             final_nodes.iter().map(|node| (node.id.as_str(), node)).collect();
-        for edge in &mut final_edges {
+        for (index, edge) in final_edges.iter_mut().enumerate() {
             let from_exists = lookup.contains_key(edge.from.as_str());
             let to_exists = lookup.contains_key(edge.to.as_str());
             let from_is_container = container_bounds.contains_key(&edge.from);
@@ -1403,7 +1866,13 @@ fn finalize_flowchart_result(
                 edge.target_boundary = target_boundary;
                 edge.path_end = path_end;
                 edge.final_tangent_angle = final_tangent_angle;
-                if edge.label_anchor.is_none() {
+                if ranked_group_edges.contains(&index) {
+                    // Frame centers can be deep inside a large group. Put
+                    // the caption between the real boundary ports instead.
+                    if let (Some(start), Some(end)) = (source_boundary, target_boundary) {
+                        edge.label_anchor = Some(Point { x: (start.x + end.x) / 2.0, y: (start.y + end.y) / 2.0 });
+                    }
+                } else if edge.label_anchor.is_none() {
                     edge.label_anchor = Some(Point {
                         x: (from_node.center.x + to_node.center.x) / 2.0,
                         y: (from_node.center.y + to_node.center.y) / 2.0,
@@ -1434,7 +1903,7 @@ fn finalize_flowchart_result(
         }
     }
 
-    LayoutResult { pie_show_data: false, pie_title: None,
+    LayoutResult { gantt_timeline: None, pie_show_data: false, pie_title: None,
         subgraph_boxes,
         nodes: final_nodes,
         edges: final_edges,
@@ -1443,7 +1912,7 @@ fn finalize_flowchart_result(
         sankey: None,
         quadrant_chart: None,
         block_diagram: None,
-        kanban_board: None, treemap: None, radar: None, packet: None, venn: None, swimlanes: None, sequence: None, ishikawa: None, wardley: None, cynefin: None,
+        kanban_board: None, treemap: None, radar: None, packet: None, venn: None, swimlanes: None, sequence: None, ishikawa: None, wardley: None, git_graph: None, directory_tree: None, railroad: None, cynefin: None,
         dimensions: Dimensions {
             width: final_width,
             height: final_height,
@@ -1459,12 +1928,20 @@ fn padding_for_height(nodes: &[LayoutNode]) -> f64 {
     nodes.iter().map(|node| node.bounds.y + node.bounds.height).fold(0.0_f64, f64::max) + 40.0
 }
 
+fn container_bounds(min_x: f64, min_y: f64, max_x: f64, max_y: f64) -> Bounds {
+    Bounds {
+        x: min_x - CONTAINER_PADDING,
+        y: min_y - CONTAINER_TITLE_STRIP,
+        width: (max_x - min_x) + CONTAINER_PADDING * 2.0,
+        height: (max_y - min_y) + CONTAINER_PADDING * 2.0 + CONTAINER_TITLE_STRIP,
+    }
+}
+
 /// Compute subgraph container boxes bottom-up from member node bounds.
 fn layout_subgraph_boxes(
     subgraphs: &[xmermaid_parser::ast::Subgraph],
     nodes: &[LayoutNode],
 ) -> Vec<LayoutSubgraphBox> {
-    const TITLE_STRIP: f64 = 32.0;
     const TITLE_ICON_INSET: f64 = 8.0;
 
     let mut boxes = Vec::new();
@@ -1492,8 +1969,8 @@ fn layout_subgraph_boxes(
         // MAX and MIN are finite sentinels. An empty group has no frame:
         // subtracting its sentinels produces -Infinity in exported SVG.
         if min_x <= max_x && min_y <= max_y {
-            let x = min_x - CONTAINER_PADDING;
-            let y = min_y - TITLE_STRIP;
+            let bounds = container_bounds(min_x, min_y, max_x, max_y);
+            let (x, y) = (bounds.x, bounds.y);
             // A glyph icon sits at the start of the title strip; the renderer
             // starts the title text after it.
             let icon = match subgraph.icon.as_ref() {
@@ -1508,15 +1985,17 @@ fn layout_subgraph_boxes(
                 }),
                 _ => None,
             };
+            let mut member_ids = subgraph.nodes.clone();
+            member_ids.extend(child_boxes.iter().flat_map(|child| child.member_ids.iter().cloned()));
+            member_ids.sort_unstable();
+            member_ids.dedup();
             boxes.push(LayoutSubgraphBox {
                 id: subgraph.id.clone().unwrap_or_else(|| subgraph.title.as_str().to_string()),
                 label: subgraph.title.clone(),
-                bounds: Bounds {
-                    x,
-                    y,
-                    width: (max_x - min_x) + CONTAINER_PADDING * 2.0,
-                    height: (max_y - min_y) + CONTAINER_PADDING * 2.0 + TITLE_STRIP,
-                },
+                bounds,
+                member_ids,
+                unapplied_direction: subgraph.direction,
+                member_direction_inherited: None,
                 icon,
             });
         }

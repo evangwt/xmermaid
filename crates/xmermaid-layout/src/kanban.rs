@@ -30,7 +30,7 @@ pub fn layout(board: &KanbanAst, config: &LayoutConfig) -> LayoutResult {
             let layout_task = KanbanTaskLayout {
                 id: task.id.clone(),
                 label: match &task.ticket {
-                    Some(ticket) => Label::join(&[task.label.clone(), Label::sanitize(&format!("(#{}", ticket))], " "),
+                    Some(ticket) => Label::join(&[task.label.clone(), Label::sanitize(&format!("(#{})", ticket))], " "),
                     None => task.label.clone(),
                 },
                 subtitle: task.subtitle.clone(),
@@ -41,10 +41,10 @@ pub fn layout(board: &KanbanAst, config: &LayoutConfig) -> LayoutResult {
         }).collect();
         KanbanColumnLayout { id: column.id.clone(), label: column.label.clone(), header, tasks }
     }).collect();
-    LayoutResult { pie_show_data: false, pie_title: None, subgraph_boxes: Vec::new(),
+    LayoutResult { gantt_timeline: None, pie_show_data: false, pie_title: None, subgraph_boxes: Vec::new(),
         nodes: vec![], edges: vec![],
         dimensions: Dimensions { width: board.columns.len() as f64 * COLUMN_WIDTH + board.columns.len().saturating_sub(1) as f64 * GAP + config.padding * 2.0, height: content_height + config.padding * 2.0 },
         pie_slices: vec![], xy_chart: None, sankey: None, quadrant_chart: None, block_diagram: None,
-        kanban_board: Some(KanbanBoardLayout { columns }), treemap: None, radar: None, packet: None, venn: None, swimlanes: None, sequence: None, ishikawa: None, wardley: None, cynefin: None,
+        kanban_board: Some(KanbanBoardLayout { columns }), treemap: None, radar: None, packet: None, venn: None, swimlanes: None, sequence: None, ishikawa: None, wardley: None, git_graph: None, directory_tree: None, railroad: None, cynefin: None,
     }
 }

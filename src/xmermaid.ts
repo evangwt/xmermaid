@@ -1,3 +1,4 @@
+import { placeExplicitGrid, readExplicitGrid } from './grid';
 import type { XMermaidOptions, LayoutConfig, RenderOptions, RenderResult, RenderTheme } from './types';
 import { DEFAULT_THEME, DARK_THEME, LIGHT_THEME, MINIMAL_THEME } from './types/theme';
 import { SVGRenderer } from './renderer/svg';
@@ -74,12 +75,72 @@ export class XMermaid {
       );
     }
 
-    const layout = await this.renderLayout(source, options.layoutConfig ?? this.layoutConfig, options.wasm);
+    const grid = readExplicitGrid(source);
+    const demand = (message: string): never => {
+      const diagnostic: XMermaidDiagnostic = {
+        code: 'unsupported_syntax', featureId: 'grid.layout', severity: 'error',
+        message, range: grid?.range ?? null,
+      };
+      const reasons = [...diagnostics, ...mapDiagnosticsToOriginal([diagnostic], normalized.offsetMap)];
+      throw new XMermaidError('RENDER_ERROR', message, { diagnostics: reasons }, reasons);
+    };
+    if (grid?.error) demand(grid.error);
+    if (grid && !['flowchart', 'state', 'class', 'er'].includes(support.diagramType)) {
+      demand('Grid placement currently supports explicit flat Flowchart, State, Class, and ER diagrams.');
+    }
+    const activeConfig = options.layoutConfig ?? this.layoutConfig;
+    let layout = await this.renderLayout(source, activeConfig, options.wasm);
+    if (support.diagramType === 'flowchart') {
+      const frames = layout.subgraph_boxes ?? [];
+      const groups = frames.filter(box => box.unapplied_direction);
+      const inherited = frames.filter(box => box.member_direction_inherited);
+      if (inherited.length) {
+        const scopes = inherited.slice(0, 8).map(box => box.id + ' (' + box.member_direction_inherited + ')').join(', ');
+        const extra = inherited.length > 8 ? ' and ' + (inherited.length - 8) + ' more' : '';
+        diagnostics.push({
+          code: 'layout_error', featureId: 'flowchart.subgraph-direction-inherited', severity: 'info', range: null,
+          message: 'Outside links to a group member use the surrounding graph direction: ' + scopes + extra + '.',
+        });
+      }
+      if (groups.length) {
+        const scopes = groups.slice(0, 8).map(box => box.id + ' (' + box.unapplied_direction + ')').join(', ');
+        const extra = groups.length > 8 ? ' and ' + (groups.length - 8) + ' more' : '';
+        diagnostics.push({
+          code: 'layout_error', featureId: 'flowchart.subgraph-direction', severity: 'warning', range: null,
+          message: 'Local directions are preserved in source but are not applied to this preview: ' + scopes + extra + '.',
+        });
+      }
+    }
+    if (grid) {
+      const target = placeExplicitGrid(layout, grid, activeConfig?.padding ?? 40);
+      if (typeof target === 'string') demand(target);
+      else layout = target;
+    }
     // The source-level %%{init}%% directive wins over an explicit theme,
     // matching Mermaid's directive-over-config precedence.
     const themeOverride = resolveSourceTheme(source) ?? options.theme;
     const renderer = themeOverride ? new SVGRenderer(themeOverride) : this.renderer;
     const svg = renderer.render(layout, support.diagramType);
+    if (grid) svg.setAttribute('data-xmermaid-layout', 'grid');
+    if (svg.hasAttribute('data-er-caption-collisions')) diagnostics.push({
+      code: 'layout_error',
+      featureId: 'er.caption-occlusion',
+      range: null,
+      severity: 'warning',
+      message: 'An ER caption can obscure a cardinality marker; no clear local label path was found.',
+    });
+    if (svg.hasAttribute('data-c4-style-overlap')) diagnostics.push({
+      code: 'layout_error', featureId: 'c4.offset-label-overlap', severity: 'warning', range: null,
+      message: 'An authored C4 relationship offset still overlaps an element. The source offset is retained.',
+    });
+    if (svg.querySelector('[data-c4-node-caption-shortened]')) diagnostics.push({
+      code: 'layout_error', featureId: 'c4.node-caption-overflow', severity: 'warning', range: null,
+      message: 'A C4 node caption was shortened to fit; its full content remains in the SVG tooltip.',
+    });
+    if (svg.querySelector('[data-c4-heading-shortened]')) diagnostics.push({
+      code: 'layout_error', featureId: 'c4.heading-overflow', severity: 'warning', range: null,
+      message: 'A C4 boundary heading was shortened to fit; its full content remains in the SVG tooltip.',
+    });
     if (securityPolicy.sanitizeSvg) {
       sanitizeSvgElement(svg);
     }

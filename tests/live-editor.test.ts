@@ -1433,7 +1433,7 @@ describe('flowchart graph model helpers', () => {
         { id: 'B', label: null, shape: 'diamond', classes: [], styles: [] },
       ],
       edges: [
-        { from: 'A', to: 'B', style: 'thick', label: 'yes', min_length: 2 },
+        { from: 'A', to: 'B', style: 'thick', label: 'yes', min_length: 2, end_marker: 'arrow' },
       ],
       subgraphs: [
         { title: 'Decision path', nodes: ['A', 'B'], subgraphs: [] },
@@ -1447,7 +1447,7 @@ describe('flowchart graph model helpers', () => {
         { id: 'B', label: 'B', shape: 'diamond' },
       ],
       edges: [
-        { id: 'A-B-1', from: 'A', to: 'B', label: 'yes', style: 'thick', min_length: 2 },
+        { id: 'A-B-1', from: 'A', to: 'B', label: 'yes', style: 'thick', min_length: 2, end_marker: 'arrow' },
       ],
       subgraphs: [
         { title: 'Decision path', nodes: ['A', 'B'], subgraphs: [] },
@@ -1473,7 +1473,7 @@ describe('flowchart graph model helpers', () => {
     });
 
     expect(serialized).toContain('flowchart LR');
-    expect(serialized).toContain('subgraph Decision path');
+    expect(serialized).toContain('subgraph [Decision path]');
     expect(serialized).toContain('A(Start) ==>|yes| B{Decision}');
     expect(serialized).toContain('B -.-> C((Check))');
   });
@@ -1589,7 +1589,7 @@ describe('flowchart graph model helpers', () => {
           { id: 'B', label: 'End', shape: 'diamond', classes: [], styles: [] },
         ],
         edges: [
-          { from: 'A', to: 'B', style: 'thick', label: 'yes', min_length: 1 },
+          { from: 'A', to: 'B', style: 'thick', label: 'yes', min_length: 1, end_marker: 'arrow' },
         ],
         subgraphs: [],
       });

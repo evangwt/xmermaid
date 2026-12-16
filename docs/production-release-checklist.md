@@ -86,7 +86,7 @@ The docs support matrix sync gate must pass before release. It checks that:
 
 - `package.json.description` says flowchart and partial.
 - README says partial Mermaid support.
-- README records partial `sequenceDiagram` support and lists unrendered families including `classDiagram`, `stateDiagram`, `erDiagram`, `gantt`, `pie`, and `mindmap`.
+- README records each supported subset and its limits, including `sequenceDiagram`, `classDiagram`, `stateDiagram`, `erDiagram`, `gantt`, `pie`, and `mindmap`. Existence of a renderer is not a promise that all upstream syntax or layout cases pass.
 - README documents diagnostics, quoted/entity-code/FontAwesome label limitations, edges to subgraph ids and hyphenated node ids limitations, and security strict defaults.
 - README documents `@evangwt/xmermaid/editor`, packed consumer smoke, Chrome/`CHROME_BIN`, the live editor workflow smoke, live editor direction/safety smoke, `WasmInitOptions.fetch`, first-initialization WASM reuse semantics, and generated SVG sanitization.
 - This checklist lists `LICENSE` and the `@evangwt/xmermaid/editor` subpath package contract.
