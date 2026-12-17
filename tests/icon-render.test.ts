@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { icons as fontAwesome } from '@iconify-json/fa';
 import { SVGRenderer } from '../src/renderer/svg';
 import { DEFAULT_THEME, LIGHT_THEME } from '../src/types/theme';
-import type { LayoutIcon, LayoutNode, LayoutResult } from '../src/types/layout';
+import type { LayoutEdge, LayoutIcon, LayoutNode, LayoutResult } from '../src/types/layout';
 
 beforeAll(() => {
   // jsdom has no canvas: text measurement falls back to its estimate.
@@ -13,10 +13,14 @@ beforeAll(() => {
   });
 });
 
-function render(nodes: LayoutNode[], subgraph_boxes?: LayoutResult['subgraph_boxes']): SVGSVGElement {
+function render(
+  nodes: LayoutNode[],
+  subgraph_boxes?: LayoutResult['subgraph_boxes'],
+  edges: LayoutEdge[] = [],
+): SVGSVGElement {
   return new SVGRenderer().render({
     nodes,
-    edges: [],
+    edges,
     dimensions: { width: 400, height: 300 },
     subgraph_boxes,
   });
@@ -30,6 +34,17 @@ function node(id: string, patch: Partial<LayoutNode> = {}): LayoutNode {
     shape: 'RoundedRect',
     label: id,
     ...patch,
+  };
+}
+
+function edge(label: string, label_lines?: string[]): LayoutEdge {
+  return {
+    from: 'Source',
+    to: 'Target',
+    waypoints: [{ x: 80, y: 100 }, { x: 320, y: 100 }],
+    label,
+    label_lines,
+    style: 'arrow',
   };
 }
 
@@ -115,6 +130,57 @@ describe('FontAwesome label icons', () => {
 
     expect(svg.querySelector('#node-A svg[data-icon]')).toBeNull();
     expect(svg.querySelector('#node-A text')?.textContent).toBe('Short');
+  });
+
+  it('draws FontAwesome icons in edge labels and reserves room for the glyph', () => {
+    const nodes = [
+      node('Source', { center: { x: 80, y: 100 }, bounds: { x: 40, y: 80, width: 80, height: 40 } }),
+      node('Target', { center: { x: 320, y: 100 }, bounds: { x: 280, y: 80, width: 80, height: 40 } }),
+    ];
+    const iconSvg = render(nodes, undefined, [edge('fa:fa-car deliver', ['fa:fa-car deliver'])]);
+    const plainSvg = render(nodes, undefined, [edge('deliver', ['deliver'])]);
+    const iconEdge = iconSvg.querySelector('g.edge')!;
+    const plainEdge = plainSvg.querySelector('g.edge')!;
+
+    const icon = iconEdge.querySelector('svg[data-icon="fa:car"]');
+    expect(icon).not.toBeNull();
+    expect(iconEdge.querySelector('text')?.textContent).toBe('deliver');
+    expect(iconEdge.textContent).not.toContain('fa:fa-car');
+    const iconWidth = Number(icon!.getAttribute('width'));
+    const iconX = Number(icon!.getAttribute('x'));
+    const bg = iconEdge.querySelector(':scope > rect')!;
+    const bgX = Number(bg.getAttribute('x'));
+    const bgWidth = Number(bg.getAttribute('width'));
+    expect(iconX).toBeGreaterThanOrEqual(bgX);
+    expect(iconX + iconWidth).toBeLessThanOrEqual(bgX + bgWidth);
+    expect(bgWidth - Number(plainEdge.querySelector(':scope > rect')!.getAttribute('width'))).toBeGreaterThanOrEqual(
+      iconWidth + 4 - 0.001,
+    );
+  });
+
+  it('keeps multiline edge icon labels aligned and strips unknown edge icon tokens', () => {
+    const nodes = [
+      node('Source', { center: { x: 80, y: 100 }, bounds: { x: 40, y: 80, width: 80, height: 40 } }),
+      node('Target', { center: { x: 320, y: 100 }, bounds: { x: 280, y: 80, width: 80, height: 40 } }),
+    ];
+    const multiline = render(nodes, undefined, [
+      edge('fa:fa-car deliver\nnext', ['fa:fa-car deliver', 'next']),
+    ]);
+    const multilineEdge = multiline.querySelector('g.edge')!;
+    const icon = multilineEdge.querySelector('svg[data-icon="fa:car"]')!;
+    const texts = [...multilineEdge.querySelectorAll('text')];
+    expect(texts.map(text => text.textContent)).toEqual(['deliver', 'next']);
+    expect(
+      Number(icon.getAttribute('y')) + Number(icon.getAttribute('height')) / 2,
+    ).toBeCloseTo(100 - 6, 5);
+    expect(Number(texts[1]!.getAttribute('y'))).toBeCloseTo(100 + 6, 5);
+    expect(Number(multilineEdge.querySelector(':scope > rect')!.getAttribute('height'))).toBe(28);
+
+    const unknown = render(nodes, undefined, [edge('fa:fa-notanicon next', ['fa:fa-notanicon next'])]);
+    const unknownEdge = unknown.querySelector('g.edge')!;
+    expect(unknownEdge.querySelector('svg[data-icon]')).toBeNull();
+    expect(unknownEdge.querySelector('text')?.textContent).toBe('next');
+    expect(unknownEdge.textContent).not.toContain('fa:fa-notanicon');
   });
 });
 

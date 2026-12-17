@@ -96,6 +96,17 @@ fn attribute_comment_has_exactly_one_pair_of_delimiters_in_display() {
 }
 
 #[test]
+fn quoted_relationship_labels_lose_only_their_syntax_delimiters() {
+    let ast = read(r#"erDiagram
+        "Customer Account" ||--o{ "Order Item" : "submits"
+        "Order Item" ||--o{ "Invoice Record" : "contains: item"
+        "Invoice Record" ||--|| "Customer Account" : billed by"#);
+    assert_eq!(ast.relationships[0].label, "submits");
+    assert_eq!(ast.relationships[1].label, "contains: item");
+    assert_eq!(ast.relationships[2].label, "billed by");
+}
+
+#[test]
 fn malformed_alias_does_not_change_id_or_consume_other_entities() {
     for text in [
         "erDiagram\n  A[Missing",

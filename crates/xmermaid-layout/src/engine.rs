@@ -280,8 +280,7 @@ pub fn compute_layout(ast: &DiagramAst, config: &LayoutConfig) -> LayoutResult {
                                 line = Label::join(&[line, Label::sanitize(&attribute.keys.join(" "))], " ");
                             }
                             if let Some(comment) = &attribute.comment {
-                                let quoted = Label::join(&[Label::sanitize("\""), comment.clone(), Label::sanitize("\"")], "");
-                                line = Label::join(&[line, quoted], " ");
+                                line = Label::join(&[line, comment.clone()], " ");
                             }
                             label_lines.push(line);
                         }

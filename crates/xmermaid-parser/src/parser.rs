@@ -4782,6 +4782,15 @@ fn er_entity_label(raw: &str) -> Option<Label> {
     (label.as_str() == name).then_some(label)
 }
 
+fn er_relationship_label(raw: &str) -> Label {
+    let raw = raw.trim();
+    let value = raw
+        .strip_prefix('"')
+        .and_then(|text| text.strip_suffix('"'))
+        .unwrap_or(raw);
+    Label::sanitize(value)
+}
+
 /// Parse a full Mermaid ER relationship, e.g.
 /// `PERSON ||--o{ CAR : owns`, `ALBUM |o..|{ TRACK : contains`.
 ///
@@ -4789,7 +4798,7 @@ fn er_entity_label(raw: &str) -> Option<Label> {
 /// The connector is `--` (identifying) or `..` (non-identifying).
 fn parse_er_relationship(statement: &str) -> Option<ErRelationship> {
     let (body, label) = match er_unquoted(statement).find(|&(_, ch)| ch == ':') {
-        Some((i, _)) => (&statement[..i], Label::sanitize(statement[i + 1..].trim())),
+        Some((i, _)) => (&statement[..i], er_relationship_label(&statement[i + 1..])),
         None => (statement, Label::default()),
     };
     let body = body.trim();

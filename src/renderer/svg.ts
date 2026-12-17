@@ -3394,6 +3394,10 @@ export class SVGRenderer {
     // label used to skip this branch and paint the raw token as text. A node
     // that already has a layout icon keeps its label as plain text.
     const fontAwesomeLabel = node.icon || c4 ? undefined : parseFontAwesomeLabel(labelLines[0] ?? '');
+    const titleLabel = fontAwesomeLabel
+      ? ([fontAwesomeLabel.text, ...labelLines.slice(1)].filter(Boolean).join('\n') || fontAwesomeLabel.name)
+      : labelLines.map(stripUnknownFontAwesomeToken).join('\n');
+    if (titleLabel !== labelLines.join('\n')) title.textContent = titleLabel;
     const frame = frameDecoration(node.shape, node.bounds);
     const framedCenter = isPaperShape(node.shape) ? paperCaption(node.bounds,node.shape)
       : isDeviceShape(node.shape) ? deviceCaption(node.bounds,node.shape,node.center)
@@ -3558,15 +3562,16 @@ export class SVGRenderer {
     linesBelow: string[],
     center: Point,
     fill: string,
+    fontSize = this.theme.fontSize,
   ): void {
-    const iconSize = this.theme.fontSize;
+    const iconSize = fontSize;
     const gap = label.text ? 4 : 0;
-    const textWidth = label.text ? this.measureText(label.text, this.theme.fontSize) : 0;
+    const textWidth = label.text ? this.measureText(label.text, fontSize) : 0;
     const totalWidth = iconSize + gap + textWidth;
     const startX = center.x - totalWidth / 2;
     // Same line step as `paintLabelLines`: the whole stack is centered on
     // the anchor, so the icon line moves up by half of what is below it.
-    const step = this.theme.fontSize * 1.2;
+    const step = fontSize * 1.2;
     const firstLineY = center.y - (linesBelow.length * step) / 2;
     this.appendGlyph(group, label.icon, startX + iconSize / 2, firstLineY, iconSize, fill, {
       'data-icon': `fa:${label.name}`,
@@ -3578,7 +3583,7 @@ export class SVGRenderer {
       text.setAttribute('text-anchor', 'middle');
       text.setAttribute('fill', fill);
       text.setAttribute('font-family', this.theme.fontFamily);
-      this.paintLabelLines(text, label.text, { x: startX + iconSize + gap + textWidth / 2, y: firstLineY }, this.theme.fontSize, 'center');
+      this.paintLabelLines(text, label.text, { x: startX + iconSize + gap + textWidth / 2, y: firstLineY }, fontSize, 'center');
       group.appendChild(text);
     }
     if (linesBelow.length === 0) return;
@@ -3588,7 +3593,7 @@ export class SVGRenderer {
     rest.setAttribute('fill', fill);
     rest.setAttribute('font-family', this.theme.fontFamily);
     const belowCenter = firstLineY + step + ((linesBelow.length - 1) * step) / 2;
-    this.paintLabelLines(rest, linesBelow.map(stripUnknownFontAwesomeToken).join('\n'), { x: center.x, y: belowCenter }, this.theme.fontSize, 'center');
+    this.paintLabelLines(rest, linesBelow.map(stripUnknownFontAwesomeToken).join('\n'), { x: center.x, y: belowCenter }, fontSize, 'center');
     group.appendChild(rest);
   }
 
@@ -4010,10 +4015,19 @@ export class SVGRenderer {
 
     const endMarkerStyle = edge.end_marker ? markerToArrowStyle(edge.end_marker) : null;
     const fontSize = this.theme.fontSize - 2;
-    const labelLines = edge.label_lines?.length ? edge.label_lines : [edge.label ?? ''];
+    const rawLabelLines = edge.label_lines?.length ? edge.label_lines : [edge.label ?? ''];
+    const fontAwesomeLabel = edge.label ? parseFontAwesomeLabel(rawLabelLines[0] ?? '') : undefined;
+    const labelLines = fontAwesomeLabel
+      ? rawLabelLines.slice(1).map(stripUnknownFontAwesomeToken)
+      : rawLabelLines.map(stripUnknownFontAwesomeToken);
+    const firstLineWidth = fontAwesomeLabel
+      ? fontSize + (fontAwesomeLabel.text ? 4 + this.measureText(fontAwesomeLabel.text, fontSize) : 0)
+      : this.measureText(labelLines[0] ?? '', fontSize);
+    const remainingWidths = (fontAwesomeLabel ? labelLines : labelLines.slice(1))
+      .map(line => this.measureText(line, fontSize));
     const labelSize = edge.label ? {
-      width: Math.max(...labelLines.map(line => this.measureText(line, fontSize))) + 8,
-      height: fontSize + (labelLines.length - 1) * fontSize * 1.2 + 6,
+      width: Math.max(firstLineWidth, ...remainingWidths) + 8,
+      height: fontSize + (rawLabelLines.length - 1) * fontSize * 1.2 + 6,
     } : undefined;
     const { path: edgeResult, label, checkSystemShaft } = pathOverride ? { path: pathOverride, label: undefined, checkSystemShaft: undefined }
       : lanes.route(edge, this.resolveEdgePath(edge, sourceNode, targetNode, endMarkerStyle), labelSize);
@@ -4069,10 +4083,7 @@ export class SVGRenderer {
       const authored = offset && Number.isFinite(offset.x) && Number.isFinite(offset.y)
         && Math.abs(offset.x) <= 1024 && Math.abs(offset.y) <= 1024;
       const labelPos = authored ? { x: labelBase.x + offset.x, y: labelBase.y + offset.y } : labelBase;
-      const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-      text.setAttribute('text-anchor', 'middle');
-      text.setAttribute('fill', isSafeColorValue(edge.c4_label_color) ? edge.c4_label_color : this.theme.colors.edgeLabel);
-      text.setAttribute('font-family', this.theme.fontFamily);
+      const labelColor = isSafeColorValue(edge.c4_label_color) ? edge.c4_label_color : this.theme.colors.edgeLabel;
 
       const bg = document.createElementNS(SVG_NS, 'rect');
       bg.setAttribute('x', String(labelPos.x - labelSize.width / 2));
@@ -4089,10 +4100,20 @@ export class SVGRenderer {
       g.appendChild(bg);
 
       const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
-      title.textContent = edge.label;
+      title.textContent = fontAwesomeLabel
+        ? ([fontAwesomeLabel.text, ...labelLines].filter(Boolean).join('\n') || fontAwesomeLabel.name)
+        : labelLines.join('\n');
       g.appendChild(title);
-      this.paintLabelLines(text, labelLines.join('\n'), labelPos, fontSize, 'center');
-      g.appendChild(text);
+      if (fontAwesomeLabel) {
+        this.appendFontAwesomeLabel(g, fontAwesomeLabel, labelLines, labelPos, labelColor, fontSize);
+      } else {
+        const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        text.setAttribute('text-anchor', 'middle');
+        text.setAttribute('fill', labelColor);
+        text.setAttribute('font-family', this.theme.fontFamily);
+        this.paintLabelLines(text, labelLines.join('\n'), labelPos, fontSize, 'center');
+        g.appendChild(text);
+      }
     }
 
     return g;
